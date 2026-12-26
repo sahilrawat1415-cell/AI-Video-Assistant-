@@ -4,25 +4,11 @@ import subprocess
 from utils.youtube import extract_youtube_id
 
 DOWNLOAD_DIR = "downloades"
-os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 
 def _get_cookie_file() -> str | None:
-    """Detects cookie file from disk, environment variables, or Streamlit secrets."""
-    # Check Streamlit secrets or environment variables first
+    """Read optional YouTube cookies from the environment or a local file."""
     cookie_env = os.getenv("YOUTUBE_COOKIES") or os.getenv("COOKIES_TXT")
-    if not cookie_env:
-        try:
-            import streamlit as st
-            if "YOUTUBE_COOKIES" in st.secrets:
-                cookie_env = st.secrets["YOUTUBE_COOKIES"]
-            elif "COOKIES_TXT" in st.secrets:
-                cookie_env = st.secrets["COOKIES_TXT"]
-            elif "youtube" in st.secrets and isinstance(st.secrets["youtube"], dict) and "cookies_text" in st.secrets["youtube"]:
-                cookie_env = st.secrets["youtube"]["cookies_text"]
-        except Exception:
-            pass
-
     if cookie_env and isinstance(cookie_env, str) and len(cookie_env.strip()) > 10:
         cleaned_cookies = cookie_env.strip()
         if (cleaned_cookies.startswith("'''") and cleaned_cookies.endswith("'''")) or (cleaned_cookies.startswith('"""') and cleaned_cookies.endswith('"""')):

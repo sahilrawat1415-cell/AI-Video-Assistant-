@@ -1,8 +1,7 @@
 import os
 import unittest
 from unittest.mock import patch
-from pathlib import Path
-from streamlit.testing.v1 import AppTest
+import api
 from core.transcriber import get_youtube_transcript
 from utils.youtube import extract_youtube_id, fetch_captions
 
@@ -43,42 +42,32 @@ class YouTubeTests(unittest.TestCase):
         self.assertEqual(fetch_captions("jNQXAC9IVRw", "english"), [])
         http.assert_not_called()
 
-    @patch("sys.argv", ["app.py"])
-    def test_hosted_entrypoint_is_inactive(self):
-        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"))
-        app.run()
-        self.assertFalse(app.exception)
-        self.assertFalse(app.radio)
-        self.assertFalse(app.button)
-        self.assertFalse(app.text_input)
-
-    @patch("sys.argv", ["app.py", "--local"])
-    @patch.dict(os.environ, CAPTION_FALLBACK="true", FREETRANSCRIPT_API_KEY="test-only")
+    @patch.dict(os.environ, CAPTION_FALLBACK="true", FREETRANSCRIPT_API_KEY="test-only",
+                GROQ_API_KEY="")
     @patch("utils.youtube.requests.get")
     @patch("utils.youtube.YouTubeTranscriptApi", side_effect=RuntimeError)
-    @patch("core.extractor._get_groq_api_key", return_value=None)
     @patch("core.rag_engine.build_vector_store", side_effect=RuntimeError)
-    @patch("core.vector_store.list_indexed_videos", return_value=[])
-    @patch("utils.audio_processor.process_input", side_effect=AssertionError("unexpected audio download"))
-    def test_streamlit_without_direct_captions_or_groq(self, audio, catalog, vector, key, api, http):
-        http.return_value.status_code = 503  # Disable local FastAPI discovery.
+    @patch("api.process_input", side_effect=AssertionError("unexpected audio download"))
+    @patch.dict(api._state)
+    def test_api_without_direct_captions_or_groq(self, audio, vector, youtube, http):
         http.return_value.json.return_value = {"transcript": [
             {"text": "We decided to ship Friday.", "start": 3661.5, "duration": 2}]}
-        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=40)
-        app.run()
-        self.assertFalse(app.exception)
-        app.radio(key="front_input_mode").set_value("YouTube / Local Path").run()
-        app.text_input(key="front_source_input").set_value("https://youtu.be/jNQXAC9IVRw?si=private")
-        app.selectbox(key="front_lang_key").select("hinglish")
-        app.button(key="front_run_yt_btn").click().run()
-        self.assertFalse(app.exception)
-        self.assertFalse(app.error)
-        result = app.session_state["result"]
+        result = api.run_video_ingestion("https://youtu.be/jNQXAC9IVRw?si=private", "hinglish")
         self.assertEqual(result["video_id"], "jNQXAC9IVRw")
-        self.assertIn("[01:01:01]", result["transcript"])
-        self.assertIn("Friday", result["rag_chain"].invoke("ship"))
+        self.assertIn("[01:01:01]", result["timestamped_transcript"])
+        self.assertIn("Friday", api.run_rag_query("ship")["answer"])
         self.assertIn("Friday", result["key_decisions"])
-        http.assert_any_call("https://api.freetranscriptapi.com/v1/transcript",
-                             params={"video_url": "jNQXAC9IVRw", "lang": "hi"},
-                             headers={"Authorization": "Bearer test-only"}, timeout=18)
+        self.assertNotIn("transcript", api._state["last_result"])
+        self.assertEqual(api.pipeline_status()["video_id"], result["video_id"])
+        http.assert_called_once_with("https://api.freetranscriptapi.com/v1/transcript",
+                                     params={"video_url": "jNQXAC9IVRw", "lang": "hi"},
+                                     headers={"Authorization": "Bearer test-only"}, timeout=18)
         audio.assert_not_called()
+
+    @patch("core.vector_store.HuggingFaceEmbeddings")
+    def test_embeddings_loaded_once(self, embeddings):
+        from core.vector_store import get_embeddings
+        get_embeddings.cache_clear()
+        self.addCleanup(get_embeddings.cache_clear)
+        self.assertIs(get_embeddings(), get_embeddings())
+        embeddings.assert_called_once()

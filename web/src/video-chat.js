@@ -1,4 +1,4 @@
-import { passages, retrieve } from "./analysis.js";
+import { passages, indexPassages } from "./analysis.js";
 
 // Reserve enough of the shared Groq token budget for follow-ups.
 const maxContextChars = 7400;
@@ -11,11 +11,11 @@ const instructions = [
   'Return a JSON object with "answer" (plain text) and "sources" (an array of up to three integer passage IDs supporting it). For an unrelated question say the video does not cover it and use an empty array.',
 ].join(" ");
 
-export function prepareChat(rows, question, chat) {
-  const history = chat.slice(-2).map(({ q, answer }) => ({
-    q: q.slice(0, 800),
-    answer: answer.slice(0, 700),
-  }));
+// Transcript rows are immutable. Release the index along with its session.
+const indexes = new WeakMap();
+
+function chatIndex(rows) {
+  if (indexes.has(rows)) return indexes.get(rows);
   const blocks = passages(rows).flatMap((row) => {
     if (row.text.length <= 800) return [row];
     return row.text
@@ -23,6 +23,20 @@ export function prepareChat(rows, question, chat) {
       .filter((text) => text.trim())
       .map((text) => ({ start: row.start, text }));
   });
+  const fits =
+    blocks.length <= 100 &&
+    blocks.reduce((n, b) => n + b.text.length, 0) <= maxContextChars;
+  const index = { blocks, search: fits ? null : indexPassages(blocks) };
+  indexes.set(rows, index);
+  return index;
+}
+
+export function prepareChat(rows, question, chat) {
+  const history = chat.slice(-2).map(({ q, answer }) => ({
+    q: q.slice(0, 800),
+    answer: answer.slice(0, 700),
+  }));
+  const { blocks, search } = chatIndex(rows);
   // Include the full explanation for short clips. For longer videos add context
   // around matches first, then sample the rest of the timeline.
   const chosen = new Set();
@@ -39,17 +53,13 @@ export function prepareChat(rows, question, chat) {
     remaining -= block.text.length;
     chosen.add(index);
   }
-  if (
-    blocks.length <= 100 &&
-    blocks.reduce((n, b) => n + b.text.length, 0) <= remaining
-  ) {
+  if (!search) {
     blocks.forEach((_, i) => add(i));
   } else {
     const queries = [question];
     if (history.length) queries.push(history.at(-1).q);
     for (const q of queries) {
-      const hits = retrieve(blocks, q, true);
-      const indices = hits.map((hit) => blocks.indexOf(hit));
+      const indices = search(q);
       for (const offset of [0, 1, -1, 2])
         indices.forEach((i) => add(i + offset));
     }
@@ -61,7 +71,12 @@ export function prepareChat(rows, question, chat) {
       for (let i = 0; i < count; i++)
         add(Math.floor((i * blocks.length) / count));
     }
-    blocks.forEach((_, i) => add(i));
+    for (
+      let i = 0;
+      i < blocks.length && remaining > 0 && chosen.size < 100;
+      i++
+    )
+      add(i);
   }
   const evidence = [...chosen].sort((a, b) => a - b).map((i) => blocks[i]);
   return {

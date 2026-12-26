@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
 import { Sparkles, Send, LoaderCircle } from "lucide-react";
-import { askVideo } from "./video-chat";
 
 function failure(err, device, key) {
   if (err.status === 429) return "Chat is busy. Please retry in a minute.";
@@ -34,6 +33,8 @@ export default function Chat({ rows, apiKey, renderLines, active }) {
     setQuestion("");
     setError("");
     try {
+      const { askVideo } = await import("./video-chat");
+      signal.throwIfAborted();
       const turn = await askVideo({
         rows,
         question: q,

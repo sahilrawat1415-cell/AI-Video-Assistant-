@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -64,16 +65,7 @@ def get_groq_client():
     if _groq_client is None:
         key = GROQ_API_KEY or os.getenv("GROQ_API_KEY", "").strip()
         if not key:
-            try:
-                import streamlit as st
-                if "GROQ_API_KEY" in st.secrets:
-                    key = str(st.secrets["GROQ_API_KEY"]).strip()
-            except Exception:
-                pass
-        if not key:
-            raise RuntimeError(
-                "GROQ_API_KEY is missing. Check the project's .env file or Streamlit Cloud Secrets."
-            )
+            raise RuntimeError("GROQ_API_KEY is missing. Check the project's .env file.")
         _groq_client = Groq(api_key=key)
     return _groq_client
 
@@ -140,17 +132,7 @@ def transcribe_chunk_sarvam(piece_path: str, chunk_offset_sec: float = 0.0) -> d
     """Transcribe one chunk with Sarvam AI."""
     sarvam_key = SARVAM_API_KEY or os.getenv("SARVAM_API_KEY", "").strip()
     if not sarvam_key:
-        try:
-            import streamlit as st
-            if "SARVAM_API_KEY" in st.secrets:
-                sarvam_key = str(st.secrets["SARVAM_API_KEY"]).strip()
-        except Exception:
-            pass
-    if not sarvam_key:
-        raise RuntimeError(
-            "SARVAM_API_KEY was not loaded. Confirm the .env variable or Streamlit secret is named exactly "
-            "SARVAM_API_KEY."
-        )
+        raise RuntimeError("SARVAM_API_KEY is missing. Check the project's .env file.")
 
     headers = {"api-subscription-key": sarvam_key}
     with open(piece_path, "rb") as audio_file:
@@ -193,10 +175,7 @@ def transcribe_chunk(chunk_path: str, language: str = "english", chunk_offset_se
     return transcribe_chunk_whisper(chunk_path, chunk_offset_sec=chunk_offset_sec)
 
 
-import json
-
-
-def transcribe_all(chunks: list[str], language: str = "english", progress_callback=None) -> TranscriptResult:
+def transcribe_all(chunks: list[str], language: str = "english") -> TranscriptResult:
     """Transcribe chunks concurrently while preserving their original order and timestamps, with smart disk caching."""
     if not chunks:
         return TranscriptResult("")
@@ -213,8 +192,6 @@ def transcribe_all(chunks: list[str], language: str = "english", progress_callba
             cached_ts = cached.get("timestamped_text", cached_text)
             if cached_text:
                 print(f"⚡ Cache hit: reusing existing transcript from {cache_path}")
-                if progress_callback:
-                    progress_callback(len(chunks), len(chunks))
                 return TranscriptResult(
                     text=cached_text,
                     segments=cached_segs,
@@ -228,7 +205,6 @@ def transcribe_all(chunks: list[str], language: str = "english", progress_callba
     )
     max_workers = 1 if is_local else 6
     results = [None] * len(chunks)
-    completed = 0
     chunk_sec = 25.0 if language.lower() == "hinglish" else 600.0
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -243,9 +219,6 @@ def transcribe_all(chunks: list[str], language: str = "english", progress_callba
             except Exception as e:
                 print(f"Error transcribing chunk {index}: {e}")
                 results[index] = {"text": "", "segments": []}
-            completed += 1
-            if progress_callback:
-                progress_callback(completed, len(chunks))
 
     # Aggregate plain text and detailed segments
     text_parts = [r["text"] for r in results if r and r.get("text")]

@@ -6,18 +6,6 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
 
-def _get_groq_api_key() -> str | None:
-    key = os.getenv("GROQ_API_KEY")
-    if not key:
-        try:
-            import streamlit as st
-            if "GROQ_API_KEY" in st.secrets:
-                key = str(st.secrets["GROQ_API_KEY"]).strip()
-        except Exception:
-            pass
-    return key
-
-
 def _clean_numbered_list(text: str, max_items: int = 7) -> str:
     """Fixes LLM disorientation, strips asterisks, filters truncated lines, and caps at max_items."""
     if not text:
@@ -74,12 +62,7 @@ def _transcript_highlights(transcript: str) -> dict:
 
 
 def extract_all_insights(transcript: str) -> dict:
-    """
-    Unified single-pass LLM extraction: generates Title, Executive Summary,
-    Action Items (5-7), Key Decisions (5-7), and Open Questions (3-5)
-    in a SINGLE fast Groq request (2-4s) instead of 5 separate requests.
-    Prevents Groq 429 rate limit backoff (7,000 ITPM) and cuts pipeline time by >100 seconds!
-    """
+    """Extract the brief and action items in one Groq request."""
     if not transcript or not str(transcript).strip():
         return {
             "title": "Untitled Video",
@@ -89,7 +72,10 @@ def extract_all_insights(transcript: str) -> dict:
             "open_questions": "",
         }
 
-    # Sample up to 25k chars (~5k tokens) to stay well under Groq's 7k ITPM quota
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        return _transcript_highlights(transcript)
+
     sample_text = str(transcript)[:25000]
 
     system_prompt = (
@@ -110,9 +96,6 @@ def extract_all_insights(transcript: str) -> dict:
         "Strictly 3 to 5 open, unresolved, or strategic follow-up questions. Format as a clean numbered list: 1., 2., 3., 4., 5."
     )
 
-    key = _get_groq_api_key()
-    if not key:
-        return _transcript_highlights(transcript)
     try:
         llm = ChatGroq(
             model="qwen/qwen3.8-27b",

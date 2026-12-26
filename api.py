@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, List, Dict, Any
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -162,7 +162,9 @@ def run_video_ingestion(video_url: str, language: str = "english") -> Dict[str, 
 
         # Store in memory for subsequent /chat requests
         _state["rag_chain"] = rag_chain
-        _state["last_result"] = result
+        _state["last_result"] = {
+            field: result[field] for field in ("video_id", "title", "summary", "elapsed")
+        }
         _state["active_video_id"] = video_id
 
         return result

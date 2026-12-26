@@ -25,40 +25,47 @@ export function passages(rows) {
   }
   return result;
 }
-export function retrieve(rows, question = "", pregrouped = false) {
-  const chunks = pregrouped ? rows : passages(rows);
-  const counts = new Map(),
-    query = new Set(terms(question));
-  const docs = chunks.map((row, i) => {
-    const words = new Set(terms(row.text));
-    for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
-    return { row, i, words };
-  });
-  for (const doc of docs) {
-    let score = 0;
-    for (const word of doc.words) {
-      const freq = counts.get(word);
-      score += query.size
-        ? query.has(word)
-          ? Math.log(1 + docs.length / freq)
-          : 0
-        : Math.log(freq);
+// Index each word once per passage. A follow-up can reuse the same index.
+export function indexPassages(chunks) {
+  const matches = new Map();
+  const lengths = chunks.map(({ text }, i) => {
+    const words = new Set(terms(text));
+    for (const word of words) {
+      if (!matches.has(word)) matches.set(word, []);
+      matches.get(word).push(i);
     }
-    doc.score = score / Math.sqrt(doc.words.size + 1);
-  }
-  return docs
-    .filter((d) => !query.size || d.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, question ? 4 : 6)
-    .sort((a, b) => a.i - b.i)
-    .map((d) => d.row);
+    return Math.sqrt(words.size + 1);
+  });
+  return (question = "") => {
+    const query = new Set(terms(question));
+    const scores = new Float64Array(chunks.length);
+    for (const word of query.size ? query : matches.keys()) {
+      const hits = matches.get(word);
+      if (!hits) continue;
+      const weight = query.size
+        ? Math.log(1 + chunks.length / hits.length)
+        : Math.log(hits.length);
+      for (const i of hits) scores[i] += weight;
+    }
+    const ranked = [];
+    for (let i = 0; i < scores.length; i++) {
+      if (query.size && !scores[i]) continue;
+      scores[i] /= lengths[i];
+      ranked.push(i);
+    }
+    return ranked
+      .sort((a, b) => scores[b] - scores[a])
+      .slice(0, question ? 4 : 6)
+      .sort((a, b) => a - b);
+  };
 }
 export function localBrief(rows) {
   const chunks = passages(rows);
+  const highlights = indexPassages(chunks)();
   const find = (pattern) =>
     transcript(chunks.filter((r) => pattern.test(r.text)).slice(0, 7));
   return {
-    summary: transcript(retrieve(rows)),
+    summary: transcript(highlights.map((i) => chunks[i])),
     action_items: find(
       /\b(action item|must|need to|please|should|have to|follow up|to-do|karna)\b/i,
     ),

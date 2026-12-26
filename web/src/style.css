@@ -497,9 +497,6 @@ dialog {
 dialog::backdrop {
   background: #11173166;
 }
-dialog a {
-  display: inline;
-}
 dialog p {
   font-size: 14px;
 }
@@ -798,6 +795,10 @@ dialog .primary {
 .watch-grid .tabs {
   gap: 8px;
   justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
 }
 .watch-grid .tabs button {
   font-size: 14px;
@@ -805,12 +806,6 @@ dialog .primary {
 }
 .watch-grid .tabs svg {
   width: 17px;
-}
-.watch-grid .tabs {
-  position: sticky;
-  top: 0;
-  background: white;
-  z-index: 1;
 }
 .watch-grid .fields {
   flex-wrap: wrap;

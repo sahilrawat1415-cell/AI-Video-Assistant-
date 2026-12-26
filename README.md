@@ -31,4 +31,18 @@ The Vercel site runs independently of the Python server. It accepts public YouTu
 
 Run `npm test` and `npm run build` from `web/`. For the Chrome smoke test, start `npx vite preview` after building and run `node tests/browser.mjs` in a second terminal in `web/`. This test requests captions for a public video.
 
-Vercel builds the `web/` directory on pushes to `main` using Vite and serves `dist/`. Keep keys out of Vite environment variables. The Python server is optional. See the [local Python tools](docs/python.md) for FastAPI, ChromaDB and CLI instructions.
+Vercel builds the `web/` directory on pushes to `main` using Vite and serves `dist/`. Keep keys out of Vite environment variables.
+
+## Optional local Python tools
+
+The CLI and FastAPI can read public captions directly from YouTube, process local files with FFmpeg, and index transcripts in ChromaDB. They run independently of Vercel. Use Python 3.10 or newer, install FFmpeg on your PATH, and run these commands from the repository root in a virtual environment.
+
+~~~sh
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests
+python main.py
+~~~
+
+For the API, run `python -m uvicorn api:app --host 127.0.0.1 --port 8000` and open [the interactive API docs](http://127.0.0.1:8000/docs). Use `POST /api/process-video` with a `video_url` and an optional `language` of `english` or `hinglish`. Then send a `question` to `POST /api/chat`. Use `GET /api/videos` for the local catalog and `GET /api/status` for the latest result.
+
+The Python tools use the root `.env`. See `.env.example` for the variable names. Groq handles summaries, chat and English audio. To transcribe English audio locally, set `USE_LOCAL_WHISPER=true` and choose a `WHISPER_MODEL`. Hinglish audio uses `SARVAM_API_KEY` and `SARVAM_STT_MODEL`. Set `CAPTION_FALLBACK=false` to skip FreeTranscriptAPI even when a backup key is configured. Downloaded media and transcript caches live in `downloades/`. ChromaDB uses `vector_db/`.

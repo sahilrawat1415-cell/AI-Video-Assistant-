@@ -30,6 +30,17 @@ try {
   };
   await page.goto(process.argv[2] || "http://127.0.0.1:4173");
   await page.waitForSelector("h1");
+  const resources = () =>
+    page.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .map((entry) => new URL(entry.name).pathname),
+    );
+  assert(
+    !(await resources()).some((path) =>
+      /\/(speech|whisper|video-chat)-.*\.js$|\.wasm$/.test(path),
+    ),
+  );
   await shot("desktop");
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("mobile");
@@ -51,6 +62,12 @@ try {
   await page.getByLabel("Question").fill("How can I build confidence?");
   await click("Ask");
   await page.locator(".answer").waitFor();
+  assert((await resources()).some((path) => /\/video-chat-.*\.js$/.test(path)));
+  assert(
+    !(await resources()).some((path) =>
+      /\/(speech|whisper)-.*\.js$|\.wasm$/.test(path),
+    ),
+  );
   assert.equal(
     await page.locator(".answer").innerText(),
     "Start small and practise every day.",

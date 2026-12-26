@@ -2,8 +2,8 @@ import os
 import json
 from typing import Optional, List, Dict, Any
 from datetime import datetime
+from functools import cache
 
-import streamlit as st
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -39,27 +39,13 @@ def list_indexed_videos() -> List[Dict[str, Any]]:
     return _get_catalog()
 
 
-_cached_embeddings = None
-
-
-def _init_embeddings():
-    global _cached_embeddings
-    if _cached_embeddings is None:
-        _cached_embeddings = HuggingFaceEmbeddings(
-            model_name=EMBEDDING_MODEL,
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"batch_size": 32, "normalize_embeddings": False},
-        )
-    return _cached_embeddings
-
-
-try:
-    @st.cache_resource(show_spinner=False)
-    def get_embeddings():
-        return _init_embeddings()
-except Exception:
-    def get_embeddings():
-        return _init_embeddings()
+@cache
+def get_embeddings():
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"batch_size": 32, "normalize_embeddings": False},
+    )
 
 
 def build_vector_store(
@@ -128,10 +114,7 @@ def build_vector_store(
 
 
 def _safe_chroma_init(embeddings) -> Chroma:
-    """
-    Wraps Chroma instantiation with a retry that clears ChromaDB's stale
-    SharedSystemClient cache — prevents KeyError crashes during Streamlit reruns.
-    """
+    """Retry once if the shared ChromaDB client cache is stale."""
     try:
         return Chroma(
             collection_name=COLLECTION_NAME,
@@ -155,10 +138,6 @@ def _safe_chroma_init(embeddings) -> Chroma:
 def load_vector_store() -> Chroma:
     embeddings = get_embeddings()
     return _safe_chroma_init(embeddings)
-
-
-def vector_store_exists() -> bool:
-    return os.path.exists(CHROMA_DIR) and bool(os.listdir(CHROMA_DIR))
 
 
 def get_retriever(vector_store: Chroma, k: int = 4, video_id: Optional[str] = None):

@@ -52,6 +52,36 @@ test("chat context includes the explanation next to a keyword and bounds follow-
   assert(!validChat({ ...payload, passages: ["a".repeat(25000)] }));
 });
 
+test("repeated questions reuse only the current video's passages and timestamps", () => {
+  const makeRows = (topic, start) =>
+    Array.from({ length: 300 }, (_, i) => ({
+      start: i + start,
+      text:
+        i === 173
+          ? "The example explains " + topic + "."
+          : "A separate topic has its own explanation here.",
+    }));
+  const first = makeRows("retrieval", 0);
+  const second = makeRows("analysis", 1000);
+  for (const [rows, topic] of [
+    [first, "retrieval"],
+    [second, "analysis"],
+    [first, "retrieval"],
+  ]) {
+    const { payload, evidence } = prepareChat(rows, "Explain " + topic, []);
+    assert(validChat(payload));
+    assert.deepEqual(
+      evidence.find((row) => row.text.includes(topic)),
+      rows[173],
+    );
+    assert(
+      evidence.every(
+        (row) => row.start >= rows[0].start && row.start <= rows.at(-1).start,
+      ),
+    );
+  }
+});
+
 test("chat returns an explanation, mapping only real source IDs to timestamps", async (t) => {
   const mock = t.mock.method(globalThis, "fetch", async () =>
     Response.json({

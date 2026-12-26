@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Library,
@@ -29,13 +29,12 @@ import {
   Check,
 } from "lucide-react";
 import "@fontsource-variable/plus-jakarta-sans";
-import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
 import "./style.css";
 import demos from "./demos.json";
 import { parseText, captions, transcript, formatTime } from "./source";
 import { localBrief, groqBrief } from "./analysis";
 import Chat from "./Chat";
-import { transcribe } from "./speech";
 import { Artwork } from "./Artwork";
 
 const storeName = "ava.sessions.v1";
@@ -45,6 +44,12 @@ const examples = [
   "Deep work & focus",
   "Clear communication",
 ];
+const samples = demos.map(({ transcript, ...demo }) => ({
+  ...demo,
+  rows: parseText(transcript),
+  kind: "Sample session",
+}));
+
 function loadLibrary() {
   try {
     return JSON.parse(localStorage.getItem(storeName)) || [];
@@ -183,6 +188,8 @@ function Home({ add, apiKey, open }) {
       let source;
       if (!mode) source = await captions(url, language, signal);
       if (mode === 1) {
+        const { transcribe } = await import("./speech");
+        signal.throwIfAborted();
         const rows = await transcribe(file, language, signal, setProgress);
         source = { title: file.name, rows, language };
       }
@@ -191,7 +198,7 @@ function Home({ add, apiKey, open }) {
         source = { title: rows[0].text.slice(0, 68), rows, language };
       }
       signal.throwIfAborted();
-      let brief = localBrief(source.rows),
+      let brief,
         kind = "Transcript highlights";
       if (apiKey) {
         setProgress("Generating brief…");
@@ -203,7 +210,7 @@ function Home({ add, apiKey, open }) {
         }
       }
       signal.throwIfAborted();
-      add({ ...source, ...brief, kind });
+      add({ ...source, ...(brief ?? localBrief(source.rows)), kind });
     } catch (err) {
       if (!signal.aborted) setError(err.message);
     } finally {
@@ -389,28 +396,25 @@ function Home({ add, apiKey, open }) {
       <section className="samples">
         <h2>Try a sample</h2>
         <div className="cards">
-          {demos.map(({ transcript: raw, ...demo }, i) => {
-            const rows = parseText(raw);
-            return (
-              <button
-                key={i}
-                className={"sample sample" + i}
-                onClick={() => open({ ...demo, rows, kind: "Sample session" })}
-              >
-                <Artwork index={i} />
-                <div>
-                  <strong>{examples[i]}</strong>
-                  <small>
-                    <Clock3 />
-                    {formatTime(rows.at(-1).start)}
-                    <span>·</span>
-                    {i === 2 ? "Hinglish" : "English"}
-                  </small>
-                </div>
-                <ArrowUpRight />
-              </button>
-            );
-          })}
+          {samples.map((demo, i) => (
+            <button
+              key={i}
+              className={"sample sample" + i}
+              onClick={() => open(demo)}
+            >
+              <Artwork index={i} />
+              <div>
+                <strong>{examples[i]}</strong>
+                <small>
+                  <Clock3 />
+                  {formatTime(demo.rows.at(-1).start)}
+                  <span>·</span>
+                  {i === 2 ? "Hinglish" : "English"}
+                </small>
+              </div>
+              <ArrowUpRight />
+            </button>
+          ))}
         </div>
       </section>
     </>
@@ -419,9 +423,10 @@ function Home({ add, apiKey, open }) {
 
 function LibraryPage({ items, open, save, home }) {
   const [q, setQ] = useState("");
-  const results = items.filter((i) =>
-    i.title.toLowerCase().includes(q.toLowerCase()),
-  );
+  const query = q.toLowerCase();
+  const results = query
+    ? items.filter((i) => i.title.toLowerCase().includes(query))
+    : items;
   return (
     <section className="page">
       <div className="title">
@@ -675,9 +680,16 @@ function Results({ entry, apiKey, home, settings, update }) {
     event.preventDefault();
     play(parseInt(new URL(link.href).searchParams.get("t"), 10));
   }
-  const lines = rows.filter((r) =>
-    r.text.toLowerCase().includes(search.toLowerCase()),
+  const wordCount = useMemo(
+    () =>
+      rows.reduce((n, r) => n + r.text.split(/\s+/).length, 0).toLocaleString(),
+    [rows],
   );
+  const lines = useMemo(() => {
+    if (!search) return rows;
+    const query = search.toLowerCase();
+    return rows.filter((row) => row.text.toLowerCase().includes(query));
+  }, [rows, search]);
   function download() {
     const url = URL.createObjectURL(
       new Blob([transcript(rows)], { type: "text/plain" }),
@@ -720,11 +732,7 @@ function Results({ entry, apiKey, home, settings, update }) {
       </button>
       <h1>{entry.title}</h1>
       <small>
-        {entry.kind} ·{" "}
-        {rows
-          .reduce((n, r) => n + r.text.split(/\s+/).length, 0)
-          .toLocaleString()}{" "}
-        words{" "}
+        {entry.kind} · {wordCount} words
       </small>
       <div ref={workspace} className={id ? "watch-grid" : ""}>
         {id && (

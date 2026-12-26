@@ -13,14 +13,12 @@ ENV/
 # Sensitive
 .env*
 !.env.example
+.streamlit/
 
 # Media & Database generated data
 downloades/
 vector_db/
 *cookies*.txt
-
-# Streamlit
-.streamlit/secrets.toml
 
 # React and Vercel
 node_modules/

@@ -1,7 +1,7 @@
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
 import { videoId, parseText, transcript, captions } from "../src/source.js";
-import { localBrief, retrieve } from "../src/analysis.js";
+import { localBrief, indexPassages } from "../src/analysis.js";
 test("video ID parsing is restricted to YouTube", () => {
   for (const s of [
     "jNQXAC9IVRw",
@@ -27,8 +27,9 @@ test("SRT and YouTube copy preserve timestamps and extract decisions", () => {
   assert.match(transcript(rows), /\[01:03:22\] Please/);
   assert.match(localBrief(rows).key_decisions, /Friday/);
   assert.match(localBrief(rows).action_items, /follow/);
-  assert.equal(retrieve(rows, "When do we ship?")[0].start, 3661);
-  assert.equal(retrieve(rows, "bananas").length, 0);
+  const search = indexPassages(rows);
+  assert.equal(rows[search("When do we ship?")[0]].start, 3661);
+  assert.deepEqual(search("bananas"), []);
 });
 test("empty captions and quota errors are distinct", async (t) => {
   const mock = t.mock.method(globalThis, "fetch", async () =>
