@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 from dotenv import load_dotenv
 from groq import Groq
+from utils.youtube import extract_youtube_id, fetch_captions
 
 # core/transcriber.py -> project root is the parent of the `core` directory.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -280,182 +281,26 @@ def transcribe_all(chunks: list[str], language: str = "english", progress_callba
     )
 
 
-def extract_youtube_id(url: str) -> str:
-    """Extracts YouTube 11-char video ID from various URL formats or raw video ID."""
-    import re
-    s = str(url).strip()
-    if len(s) == 11 and re.match(r"^[a-zA-Z0-9_-]{11}$", s):
-        return s
-    if "youtu.be/" in s:
-        return s.split("youtu.be/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/watch" in s:
-        m = re.search(r"[?&]v=([^&]+)", s)
-        if m:
-            return m.group(1)
-    if "youtube.com/shorts/" in s:
-        return s.split("youtube.com/shorts/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/embed/" in s:
-        return s.split("youtube.com/embed/")[1].split("?")[0].split("&")[0]
-    return ""
-
-
-def get_youtube_transcript(url: str) -> TranscriptResult | None:
-    """
-    Attempts to fetch timestamped transcript directly via YouTube's public subtitle API.
-    Bypasses audio downloading, cloud IP restrictions, bot verification walls, and ffmpeg chunking.
-    """
-    vid = extract_youtube_id(url)
-    if not vid:
+def get_youtube_transcript(url: str, language: str = "english") -> TranscriptResult | None:
+    video_id = extract_youtube_id(url)
+    if not video_id:
         return None
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
-        from youtube_transcript_api._transcripts import _TranscriptParser
-        import http.cookiejar
-
-        # NOTE: Do NOT import from utils.audio_processor here — that module imports yt_dlp
-        # at module level. If yt-dlp fails to install on the server (e.g. Streamlit Cloud),
-        # the ImportError would bubble up and kill the entire fast-path transcript fetch,
-        # even though it doesn't need yt-dlp at all. Detect cookies inline instead.
-        def _get_cookie_file_safe():
-            try:
-                from utils.audio_processor import _get_cookie_file as _gcf
-                return _gcf()
-            except Exception:
-                pass
-            candidates = [
-                os.path.abspath("cookies.txt"),
-                os.path.join(PROJECT_ROOT, "cookies.txt"),
-            ]
-            for c in candidates:
-                try:
-                    if os.path.exists(c) and os.path.getsize(c) > 10:
-                        return c
-                except OSError:
-                    continue
-            return None
-
-        session = requests.Session()
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-            "Accept-Language": "en-US,en;q=0.9",
+    segments = []
+    for row in fetch_captions(video_id, language):
+        text = " ".join(row["text"].split())
+        if not text:
+            continue
+        start = row["start"]
+        segments.append({
+            "start": start,
+            "end": start + (row.get("duration") or 0),
+            "timestamp": format_timestamp(start),
+            "text": text,
         })
-        cookie_file = _get_cookie_file_safe()
-        if cookie_file and os.path.exists(cookie_file):
-            try:
-                jar = http.cookiejar.MozillaCookieJar(cookie_file)
-                jar.load(ignore_discard=True, ignore_expires=True)
-                session.cookies = jar
-            except Exception:
-                pass
-
-        raw_segments = None
-
-        # Strategy 1: Use session/cookies for discovery, but fetch timedtext cleanly (fixes AWS bot blocks + 502 Bad Gateway)
-        clients_to_try = [session] if (cookie_file and os.path.exists(cookie_file)) else [None, session]
-        if None not in clients_to_try:
-            clients_to_try.append(None)
-
-        for client in clients_to_try:
-            try:
-                api = YouTubeTranscriptApi(http_client=client) if client else YouTubeTranscriptApi()
-                t_list = api.list(vid)
-                t = None
-                try:
-                    t = t_list.find_transcript(['en', 'en-US', 'en-GB', 'hi', 'en-orig', 'hi-Latn'])
-                except Exception:
-                    try:
-                        t = t_list.find_generated_transcript(['en', 'en-US', 'hi'])
-                    except Exception:
-                        for item in t_list:
-                            t = item
-                            break
-                if t:
-                    # Method A: Fetch timedtext with clean browser headers (fixes AWS datacenter blocks & 502)
-                    if hasattr(t, "_url") and t._url:
-                        try:
-                            clean_headers = {
-                                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-                                "Accept": "*/*",
-                                "Accept-Language": "en-US,en;q=0.9",
-                                "Referer": "https://www.youtube.com/",
-                            }
-                            resp = requests.get(t._url, headers=clean_headers, timeout=15)
-                            if resp.status_code == 200 and resp.text:
-                                raw_segments = _TranscriptParser().parse(resp.text)
-                                if raw_segments:
-                                    break
-                        except Exception:
-                            pass
-
-                    # Method B: Native t.fetch() fallback
-                    if not raw_segments and hasattr(t, "fetch"):
-                        try:
-                            raw_segments = t.fetch()
-                            if raw_segments:
-                                break
-                        except Exception:
-                            pass
-            except Exception as e_disc:
-                print(f"Transcript discovery attempt failed: {e_disc}")
-
-        # Strategy 2: Direct api.fetch fallback with session cookies
-        if not raw_segments:
-            for cl in [session, None]:
-                try:
-                    api = YouTubeTranscriptApi(http_client=cl) if cl else YouTubeTranscriptApi()
-                    raw_segments = api.fetch(vid)
-                    if raw_segments:
-                        break
-                except Exception:
-                    try:
-                        api = YouTubeTranscriptApi(http_client=cl) if cl else YouTubeTranscriptApi()
-                        raw_segments = api.fetch(vid, languages=['en', 'en-US', 'hi'])
-                        if raw_segments:
-                            break
-                    except Exception:
-                        pass
-
-        # Strategy 3: Legacy get_transcript API fallback
-        if not raw_segments:
-            try:
-                if hasattr(YouTubeTranscriptApi, "get_transcript"):
-                    raw_segments = YouTubeTranscriptApi.get_transcript(vid)
-            except Exception:
-                pass
-
-        if not raw_segments:
-            return None
-
-        segments = []
-        ts_lines = []
-        plain_parts = []
-        for item in raw_segments:
-            text = getattr(item, 'text', None) if not isinstance(item, dict) else item.get('text', '')
-            start = getattr(item, 'start', 0.0) if not isinstance(item, dict) else item.get('start', 0.0)
-            dur = getattr(item, 'duration', 0.0) if not isinstance(item, dict) else item.get('duration', 0.0)
-            if not text:
-                continue
-            text = text.replace('\n', ' ').strip()
-            ts_str = format_timestamp(start)
-            segments.append({
-                "start": start,
-                "end": start + dur,
-                "timestamp": ts_str,
-                "text": text,
-            })
-            ts_lines.append(f"[{ts_str}] {text}")
-            plain_parts.append(text)
-
-        if plain_parts:
-            full_text = " ".join(plain_parts)
-            timestamped_text = "\n".join(ts_lines)
-            print(f"⚡ Successfully retrieved direct YouTube transcript ({len(segments)} segments) for '{vid}'")
-            return TranscriptResult(
-                text=full_text,
-                segments=segments,
-                timestamped_text=timestamped_text,
-            )
-    except Exception as e:
-        print(f"Direct YouTube transcript fetch unavailable for '{vid}': {e}")
+    if not segments:
         return None
-    return None
+    return TranscriptResult(
+        " ".join(item["text"] for item in segments),
+        segments=segments,
+        timestamped_text="\n".join(f"[{item['timestamp']}] {item['text']}" for item in segments),
+    )

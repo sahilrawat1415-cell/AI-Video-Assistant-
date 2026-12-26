@@ -6,6 +6,20 @@
 
 🌐 **Live Demo Web App**: [https://ai-video-summary.streamlit.app/](https://ai-video-summary.streamlit.app/)
 
+## [Open the React app on Vercel](https://ai-video-assistant-rag.vercel.app/)
+
+The Vercel site runs independently of the Python server. It accepts public YouTube videos, local recordings and pasted text or captions. It keeps the session library in browser storage on the current device. Clearing site data removes the library.
+
+- The browser sends a validated video ID and language preference to [FreeTranscriptAPI](https://freetranscriptapi.com/docs). The anonymous limit is 20 requests per hour per IP. Live broadcasts may need to finish before replay captions are available. For inaccessible captions, paste a transcript or choose a recording you have permission to process.
+- Uploads use multilingual Whisper Tiny on the device. The first run downloads the model. Large recordings may exceed device memory. The original media stays local.
+- Local mode extracts relevant passages and explicit decisions, actions and questions. Add a personal Groq key under Settings for generated summaries and answers. Questions and selected transcript text then go directly to Groq. The key remains in memory until refresh. Long summaries sample across the recording. Browser search uses term ranking. The Python stack below provides Chroma retrieval.
+- Use Node 24 or newer. In web/, run `npm ci`, `npm run dev`, `npm test` and `npm run build`. For the browser smoke test, start `npx vite preview` after building, then run `node tests/browser.mjs` in a second terminal with Chrome installed. It makes a public YouTube caption request.
+- Configure the Vercel project's Git root as `web`, framework Vite, output `dist`. Only deploy the frontend directory. Never expose API keys through Vite environment variables.
+
+## Python app
+
+Streamlit, FastAPI and the CLI first request captions directly from YouTube. Cloud-hosted requests can be blocked. If direct captions fail or are empty, the fallback sends only the video ID and language to FreeTranscriptAPI before attempting audio extraction. Set `CAPTION_FALLBACK=false` to disable this provider. For Streamlit Cloud, set this as a string in Secrets. Run `python -m unittest discover -s tests` to verify the fallback without external requests.
+
 An enterprise-ready AI meeting and video intelligence system built with **FastAPI**, **Streamlit**, **LangChain**, **Groq**, **Sarvam AI**, and **ChromaDB**. It transcribes English and Hinglish videos, generates structured executive insights, and provides timestamp-grounded Retrieval-Augmented Generation (RAG) chat.
 
 ---
@@ -22,7 +36,7 @@ An enterprise-ready AI meeting and video intelligence system built with **FastAP
 * **Structured Insights Extraction**: Automatically pulls **Action Items**, **Key Decisions**, and **Follow-up Questions**.
 * **Dual-Mode Architecture**:
   * **REST API** powered by FastAPI (with OpenAPI / Swagger docs).
-  * **Interactive Web App** powered by Streamlit with custom styling (*Syne* & *JetBrains Mono*).
+  * **Interactive Web App** powered by Streamlit with custom styling (*Plus Jakarta Sans* & *JetBrains Mono*).
   * **Terminal CLI** for automated scripting.
 
 ---

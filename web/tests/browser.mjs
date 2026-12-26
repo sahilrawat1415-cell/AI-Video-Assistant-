@@ -1,0 +1,70 @@
+﻿import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1366, height: 850 },
+  });
+  page.on("pageerror", (e) => console.log("error", e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") console.log(m.text().slice(0, 300));
+  });
+  page.on("response", (r) => {
+    if (r.url().includes("transcript?"))
+      console.log("caption response", r.status());
+  });
+  const click = (label) =>
+    page.getByRole("button", { name: label, exact: true }).click();
+  const shot = async (name) => {
+    await page.evaluate(() => document.fonts.ready);
+    const path = join(tmpdir(), "ava-" + name + ".png");
+    await page.screenshot({ path, fullPage: true });
+    console.log(path);
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  };
+  await page.goto(process.argv[2] || "http://127.0.0.1:4173");
+  await page.waitForSelector("h1");
+  await shot("desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("mobile");
+  await page.locator(".sample").first().click();
+  await click("Insights");
+  await click("Transcript");
+  await page.getByLabel("Search transcript").fill("countdown");
+  assert((await page.locator(".segment").count()) > 0);
+  await click("Chat");
+  await page.getByLabel("Question").fill("confidence");
+  await click("Ask");
+  assert((await page.locator("article .segment").count()) > 0);
+  await click("New analysis");
+  await click("Paste transcript");
+  await page
+    .getByLabel("Transcript", { exact: true })
+    .fill("[00:07] We decided to ship on Friday.");
+  await click("Analyse video");
+  await click("Insights");
+  assert((await page.innerText("main")).includes("ship on Friday"));
+  await page.reload();
+  await click("Library");
+  assert((await page.innerText("main")).includes("ship on Friday"));
+  await click("Workspace");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page
+    .getByLabel("YouTube URL")
+    .fill("https://youtu.be/jNQXAC9IVRw?si=test");
+  await click("Analyse video");
+  await page.waitForSelector(".results,[role=alert]", { timeout: 42000 });
+  console.log((await page.innerText("main")).slice(0, 200));
+  await shot("result");
+  await click("Transcript");
+  assert((await page.locator(".segment a").count()) > 0);
+  console.log("YouTube caption flow passed");
+} finally {
+  await browser.close();
+}

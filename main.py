@@ -2,7 +2,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 from utils.audio_processor import process_input
-from core.transcriber import transcribe_all
+from core.transcriber import transcribe_all, get_youtube_transcript
 from core.summarize import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions, extract_all_insights
 from core.rag_engine import build_rag_chain, ask_question
@@ -14,13 +14,7 @@ def run_pipeline(source: str, language: str = "english") -> dict:
     start_time = time.time()
     print(" Starting AI Video Assistant...")
 
-    transcript = None
-    if source.strip().startswith(("http://", "https://")):
-        try:
-            from core.transcriber import get_youtube_transcript
-            transcript = get_youtube_transcript(source.strip())
-        except Exception:
-            transcript = None
+    transcript = get_youtube_transcript(source, language)
 
     if transcript is None:
         # Step 1: Fast FFmpeg Audio Processing & Chunking

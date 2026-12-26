@@ -1,0 +1,7 @@
+node_modules
+dist
+.env*
+tests
+*.log
+*.png
+*.local

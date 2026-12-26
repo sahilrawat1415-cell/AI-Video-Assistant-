@@ -54,7 +54,12 @@ def format_docs(docs):
 
 
 def _create_lcel_chain(retriever):
-    llm = get_llm()
+    def excerpts(question):
+        return "Groq unavailable. Relevant transcript passages\n" + format_docs(retriever.invoke(question))
+
+    fallback = RunnableLambda(excerpts)
+    if not os.getenv("GROQ_API_KEY"):
+        return fallback
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),
         ("human", "{question}"),
@@ -65,9 +70,13 @@ def _create_lcel_chain(retriever):
             "question": RunnablePassthrough(),
         }
         | prompt
-        | llm
+        | get_llm()
         | StrOutputParser()
-    )
+    ).with_fallbacks([fallback])
+
+
+class TranscriptSearch(RunnableLambda):
+    """An in-memory search chain used when no persistent index was created."""
 
 
 def build_rag_chain(
@@ -75,7 +84,19 @@ def build_rag_chain(
     video_id: str = "default_session",
     title: str = "Meeting Recording",
 ):
-    vector_store = build_vector_store(transcript, video_id=video_id, title=title)
+    try:
+        vector_store = build_vector_store(transcript, video_id=video_id, title=title)
+    except Exception as exc:
+        print(f"Vector indexing unavailable ({type(exc).__name__}). Using in-memory search.")
+        lines = getattr(transcript, "timestamped_text", str(transcript)).splitlines()
+
+        def search(question):
+            terms = set(re.findall(r"\w{3,}", question.lower()))
+            ranked = sorted(lines, key=lambda line: sum(t in line.lower() for t in terms), reverse=True)
+            hits = [line for line in ranked[:4] if any(t in line.lower() for t in terms)]
+            return "Transcript search (index unavailable)\n" + ("\n".join(hits) or "No matching lines.")
+
+        return TranscriptSearch(search)
     retriever = get_retriever(vector_store, k=4, video_id=video_id)
     return _create_lcel_chain(retriever)
 

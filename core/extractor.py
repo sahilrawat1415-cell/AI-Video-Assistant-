@@ -128,6 +128,21 @@ def extract_questions(transcript: str) -> str:
     return _clean_numbered_list(raw, max_items=5)
 
 
+def _transcript_highlights(transcript: str) -> dict:
+    """Preserve a usable transcript even if the language model is unavailable."""
+    lines = getattr(transcript, "timestamped_text", str(transcript)).splitlines()
+    def matches(pattern):
+        return "\n".join(line for line in lines if re.search(pattern, line, re.I))[:1500]
+
+    return {
+        "title": "Transcript highlights",
+        "summary": "Groq unavailable. Transcript preview\n" + "\n".join(lines[:10])[:1200],
+        "action_items": matches(r"\b(action item|must|need to|should|please)\b"),
+        "key_decisions": matches(r"\b(decided|agreed|approved|confirmed|decision)\b"),
+        "open_questions": matches(r"\?|open question|unresolved"),
+    }
+
+
 def extract_all_insights(transcript: str) -> dict:
     """
     Unified single-pass LLM extraction: generates Title, Executive Summary,
@@ -165,30 +180,25 @@ def extract_all_insights(transcript: str) -> dict:
         "Strictly 3 to 5 open, unresolved, or strategic follow-up questions. Format as a clean numbered list: 1., 2., 3., 4., 5."
     )
 
-    llm = ChatGroq(
-        model="qwen/qwen3.8-27b",
-        groq_api_key=_get_groq_api_key(),
-        temperature=0.2,
-        max_tokens=1500,
-    )
-
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        ("human", "Transcript content:\n\n{text}"),
-    ])
-    chain = prompt | llm | StrOutputParser()
-
+    key = _get_groq_api_key()
+    if not key:
+        return _transcript_highlights(transcript)
     try:
+        llm = ChatGroq(
+            model="qwen/qwen3.8-27b",
+            groq_api_key=key,
+            temperature=0.2,
+            max_tokens=1500,
+        )
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", system_prompt),
+            ("human", "Transcript content:\n\n{text}"),
+        ])
+        chain = prompt | llm | StrOutputParser()
         raw_output = chain.invoke({"text": sample_text})
-    except Exception as e:
-        print(f"Unified extraction failed, falling back to separate extractors: {e}")
-        return {
-            "title": "Meeting Brief",
-            "summary": "Summary unavailable.",
-            "action_items": extract_action_items(transcript),
-            "key_decisions": extract_key_decisions(transcript),
-            "open_questions": extract_questions(transcript),
-        }
+    except Exception as exc:
+        print(f"Groq extraction unavailable ({type(exc).__name__}). Showing transcript highlights.")
+        return _transcript_highlights(transcript)
 
     # Parse sections
     def extract_section(tag: str, text: str) -> str:

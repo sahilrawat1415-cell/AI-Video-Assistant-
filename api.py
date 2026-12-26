@@ -1,5 +1,4 @@
 import os
-import re
 import time
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -16,11 +15,12 @@ ENV_FILE = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_FILE, override=True)
 
 # ── Core pipeline imports ────────────────────────────────────────────────────────
+from utils.youtube import extract_video_id, extract_youtube_id
 from utils.audio_processor import process_input
 from core.transcriber import transcribe_all, TranscriptResult, get_youtube_transcript
 from core.summarize import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions, extract_all_insights
-from core.rag_engine import build_rag_chain, load_rag_chain, ask_question
+from core.rag_engine import TranscriptSearch, build_rag_chain, load_rag_chain, ask_question
 from core.vector_store import load_vector_store, list_indexed_videos
 
 # ── FastAPI App ──────────────────────────────────────────────────────────────────
@@ -44,25 +44,6 @@ _state: Dict[str, Any] = {
     "last_result": None,
     "active_video_id": None,
 }
-
-
-def extract_video_id(source: str) -> str:
-    """Extracts a clean unique identifier from a YouTube URL or file path."""
-    s = str(source).strip()
-    if len(s) == 11 and re.match(r"^[a-zA-Z0-9_-]{11}$", s):
-        return s
-    if "youtu.be/" in s:
-        return s.split("youtu.be/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/watch" in s:
-        m = re.search(r"[?&]v=([^&]+)", s)
-        if m:
-            return m.group(1)
-    if "youtube.com/shorts/" in s:
-        return s.split("youtube.com/shorts/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/embed/" in s:
-        return s.split("youtube.com/embed/")[1].split("?")[0].split("&")[0]
-    base = os.path.splitext(os.path.basename(s))[0]
-    return re.sub(r"[^a-zA-Z0-9_-]", "_", base)[:40] or "meeting_session"
 
 
 # ── Request / Response Models ────────────────────────────────────────────────────
@@ -91,6 +72,7 @@ class ProcessVideoResponse(BaseModel):
     transcript: Optional[str] = None
     timestamped_transcript: Optional[str] = None
     transcript_preview: Optional[str] = None
+    indexed: bool
     chunks_indexed: Optional[int] = None
     elapsed_seconds: Optional[float] = None
 
@@ -125,11 +107,10 @@ def run_video_ingestion(video_url: str, language: str = "english") -> Dict[str, 
         video_id = extract_video_id(video_url)
 
         transcript = None
-        from core.transcriber import extract_youtube_id
         yt_id = extract_youtube_id(video_url.strip())
         if yt_id:
             try:
-                transcript = get_youtube_transcript(video_url.strip())
+                transcript = get_youtube_transcript(video_url.strip(), language)
             except Exception as e:
                 print(f"API direct transcript error: {e}")
                 transcript = None
@@ -160,14 +141,11 @@ def run_video_ingestion(video_url: str, language: str = "english") -> Dict[str, 
 
         elapsed = time.time() - t0
 
-        # Retrieve indexed chunk count
+        indexed = not isinstance(rag_chain, TranscriptSearch)
         chunks_count = None
-        try:
-            vs = load_vector_store()
-            if hasattr(vs, "_collection") and vs._collection:
-                chunks_count = vs._collection.count()
-        except Exception:
-            pass
+        if indexed:
+            entry = next((v for v in list_indexed_videos() if v["video_id"] == video_id), {})
+            chunks_count = entry.get("chunks_indexed")
 
         result = {
             "video_id": video_id,
@@ -180,6 +158,7 @@ def run_video_ingestion(video_url: str, language: str = "english") -> Dict[str, 
             "open_questions": questions,
             "rag_chain": rag_chain,
             "chunks_indexed": chunks_count,
+            "indexed": indexed,
             "elapsed": elapsed,
         }
 
@@ -199,11 +178,11 @@ def run_rag_query(question: str, video_id: Optional[str] = None) -> Dict[str, An
     target_vid = video_id or _state.get("active_video_id")
 
     # If targeting a specific video or no in-memory chain, load from ChromaDB
-    if target_vid or _state.get("rag_chain") is None:
+    if target_vid != _state.get("active_video_id") or _state.get("rag_chain") is None:
         try:
             chain = load_rag_chain(video_id=target_vid)
         except Exception:
-            chain = _state.get("rag_chain")
+            chain = None
     else:
         chain = _state.get("rag_chain")
 
@@ -215,6 +194,8 @@ def run_rag_query(question: str, video_id: Optional[str] = None) -> Dict[str, An
     try:
         answer = ask_question(chain, question)
         sources = []
+        if isinstance(chain, TranscriptSearch):
+            return {"answer": str(answer), "video_id": target_vid, "sources": sources}
         try:
             vs = load_vector_store()
             search_kwargs = {"k": 3}
@@ -273,7 +254,9 @@ async def process_video(req: ProcessVideoRequest):
         )
         return ProcessVideoResponse(
             status="completed",
-            message="Video processed and indexed successfully.",
+            message=("Video processed and indexed successfully." if result["indexed"] else
+                     "Video processed. Using in-memory search because indexing failed."),
+            indexed=result["indexed"],
             video_id=result["video_id"],
             title=result["title"],
             summary=result["summary"],

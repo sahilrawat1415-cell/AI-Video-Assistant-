@@ -23,11 +23,12 @@ except Exception:
 import requests
 from concurrent.futures import ThreadPoolExecutor
 
-from utils.audio_processor import process_input, DOWNLOAD_DIR, _get_cookie_file
-from core.transcriber import transcribe_all, TranscriptResult, get_youtube_transcript, extract_youtube_id
+from utils.youtube import extract_video_id, extract_youtube_id
+from utils.audio_processor import process_input, DOWNLOAD_DIR
+from core.transcriber import transcribe_all, TranscriptResult, get_youtube_transcript
 from core.summarize import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions, extract_all_insights
-from core.rag_engine import build_rag_chain, load_rag_chain, ask_question
+from core.rag_engine import TranscriptSearch, build_rag_chain, load_rag_chain, ask_question
 from core.vector_store import list_indexed_videos
 
 API_SERVER_URL = os.getenv("API_SERVER_URL", "http://localhost:8000")
@@ -39,25 +40,6 @@ def check_api_server(url: str = API_SERVER_URL) -> bool:
         return r.status_code == 200
     except Exception:
         return False
-
-
-def extract_video_id(source: str) -> str:
-    """Extracts a clean unique identifier from a YouTube URL or file path."""
-    s = str(source).strip()
-    if len(s) == 11 and re.match(r"^[a-zA-Z0-9_-]{11}$", s):
-        return s
-    if "youtu.be/" in s:
-        return s.split("youtu.be/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/watch" in s:
-        m = re.search(r"[?&]v=([^&]+)", s)
-        if m:
-            return m.group(1)
-    if "youtube.com/shorts/" in s:
-        return s.split("youtube.com/shorts/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/embed/" in s:
-        return s.split("youtube.com/embed/")[1].split("?")[0].split("&")[0]
-    base = os.path.splitext(os.path.basename(s))[0]
-    return re.sub(r"[^a-zA-Z0-9_-]", "_", base)[:40] or "meeting_session"
 
 
 # ─── Page Config ────────────────────────────────────────────────────────────────
@@ -752,7 +734,7 @@ def format_clean_summary_html(summary_text: str) -> str:
         return "<p style='color:var(--text-muted)'>No summary available.</p>"
 
     # 1. Strip raw markdown bold asterisks and convert to bold styling
-    cleaned = re.sub(r"\*\*(.*?)\*\*", r'<strong style="color:var(--text);font-weight:700">\1</strong>', summary_text.strip())
+    cleaned = re.sub(r"\*\*(.*?)\*\*", r'<strong style="color:var(--text);font-weight:700">\1</strong>', html.escape(summary_text.strip()))
     cleaned = cleaned.replace("**", "")
 
     lines = cleaned.split("\n")
@@ -881,7 +863,7 @@ def handle_rag_question(question_text: str):
         try:
             r = requests.post(
                 f"{API_SERVER_URL}/api/chat",
-                json={"question": question_text},
+                json={"question": question_text, "video_id": st.session_state.result.get("video_id")},
                 timeout=90,
             )
             if r.status_code == 200:
@@ -895,18 +877,10 @@ def handle_rag_question(question_text: str):
         except Exception as e:
             st.warning(f"FastAPI request failed ({e}). Falling back to local RAG engine...")
 
-    vid_id = st.session_state.result.get("video_id") if st.session_state.result else None
-    try:
-        active_chain = load_rag_chain(video_id=vid_id)
-        if st.session_state.result:
-            st.session_state.result["rag_chain"] = active_chain
-        st.session_state.rag_chain = active_chain
-    except Exception:
-        active_chain = (
-            st.session_state.result["rag_chain"]
-            if st.session_state.result and "rag_chain" in st.session_state.result
-            else st.session_state.rag_chain
-        )
+    result = st.session_state.result or {}
+    active_chain = result.get("rag_chain")
+    if not active_chain and result.get("video_id"):
+        active_chain = load_rag_chain(video_id=result["video_id"])
 
     if not active_chain:
         st.error("RAG Chain is not initialized yet. Process a video or load one from the library.")
@@ -963,50 +937,8 @@ with st.sidebar:
             source_path = saved_path
             st.caption(f"📁 Saved: `{uploaded_file.name}`")
 
-    active_cookie = _get_cookie_file()
-    has_cookies = bool(active_cookie and os.path.exists(active_cookie) and os.path.getsize(active_cookie) > 10)
-    with st.expander("🔑 YouTube Cookies (Bypass Bot Checks)", expanded=False):
-        if has_cookies:
-            st.success("✅ `cookies.txt` is active & loaded!")
-            if st.button("🗑️ Remove Cookies", key="clear_cookies_btn", type="secondary", use_container_width=True):
-                try:
-                    if active_cookie and os.path.exists(active_cookie):
-                        os.remove(active_cookie)
-                    if os.path.exists("cookies.txt"):
-                        os.remove("cookies.txt")
-                    st.rerun()
-                except Exception:
-                    pass
-        else:
-            st.markdown(
-                "<span style='font-size:0.75rem;color:var(--text-muted)'>"
-                "Upload or paste your exported <code>cookies.txt</code> from Chrome/Edge to bypass bot verification:</span>",
-                unsafe_allow_html=True,
-            )
-            up_cookie = st.file_uploader(
-                "Upload cookies.txt",
-                type=["txt"],
-                key="cookie_uploader_sidebar",
-                label_visibility="collapsed",
-            )
-            if up_cookie is not None:
-                with open("cookies.txt", "wb") as f:
-                    f.write(up_cookie.getbuffer())
-                st.success("✅ `cookies.txt` saved successfully!")
-                st.rerun()
-
-            pasted_cookies = st.text_area(
-                "Or paste cookies text directly",
-                placeholder="# Netscape HTTP Cookie File\n.youtube.com TRUE / ...",
-                height=70,
-                label_visibility="collapsed",
-                key="pasted_cookies_sidebar",
-            )
-            if pasted_cookies and len(pasted_cookies.strip()) > 20:
-                with open("cookies.txt", "w", encoding="utf-8") as f:
-                    f.write(pasted_cookies.strip())
-                st.success("✅ Cookies saved!")
-                st.rerun()
+    if input_mode == "YouTube / Local Path" and os.getenv("CAPTION_FALLBACK", "true").lower() != "false":
+        st.caption("For missing captions, the fallback sends the video ID and language to FreeTranscriptAPI.")
 
     st.markdown('<div class="card-header-label" style="margin-top:1rem">02 · Speech Model</div>', unsafe_allow_html=True)
     language = st.selectbox(
@@ -1045,6 +977,7 @@ with st.sidebar:
             vid_id = chosen.get("video_id", "default_session")
             loaded_chain = load_rag_chain(video_id=vid_id)
             st.session_state.result = {
+                "video_id": vid_id,
                 "title": chosen.get("title", "Indexed Video"),
                 "summary": chosen.get("summary") or f"Indexed on {chosen.get('indexed_at', 'Previously')}. Ready for RAG chat queries.",
                 "transcript": chosen.get("transcript") or f"Video ID: {vid_id}\nIndexed Chunks: {chosen.get('chunks_indexed', 'N/A')}\nIndexed At: {chosen.get('indexed_at', '')}",
@@ -1134,6 +1067,8 @@ def run_analysis_pipeline(target_source: str, target_lang: str):
 
             st.session_state.elapsed_time = data.get("elapsed_seconds") or (time.time() - t0)
             st.session_state.result = {
+                "video_id":         data.get("video_id"),
+                "indexed":          data.get("indexed", True),
                 "title":            data.get("title") or "Video Summary",
                 "transcript":       data.get("timestamped_transcript") or data.get("transcript") or data.get("transcript_preview") or "",
                 "plain_transcript": data.get("transcript") or "",
@@ -1154,13 +1089,13 @@ def run_analysis_pipeline(target_source: str, target_lang: str):
 
         # ── Direct In-Process Pipeline ──
         transcript = None
-        # Fast Path for YouTube URLs & IDs: Check if direct transcript is available (bypasses audio downloading and cloud IP bot blocks)
+        # Prefer captions before downloading any media.
         yt_id = extract_youtube_id(target_source.strip())
         if yt_id:
             banner.info(f"⚡ Instant retrieval: Fetching YouTube transcript directly for '{yt_id}'...")
             mark_step("audio", "active")
             try:
-                transcript = get_youtube_transcript(target_source.strip())
+                transcript = get_youtube_transcript(target_source.strip(), target_lang)
             except Exception as e:
                 print(f"Direct transcript error: {e}")
                 transcript = None
@@ -1212,11 +1147,13 @@ def run_analysis_pipeline(target_source: str, target_lang: str):
             mark_step("extract", "done")
 
             rag_chain    = f_rag.result()
-            mark_step("rag", "done")
+            mark_step("rag", "pending" if isinstance(rag_chain, TranscriptSearch) else "done")
 
         prog_bar.progress(100)
         st.session_state.elapsed_time = time.time() - t0
         st.session_state.result = {
+            "video_id":         target_vid,
+            "indexed":          not isinstance(rag_chain, TranscriptSearch),
             "title":            title,
             "transcript":       getattr(transcript, "timestamped_text", str(transcript)),
             "plain_transcript": str(transcript),
@@ -1244,14 +1181,6 @@ def run_analysis_pipeline(target_source: str, target_lang: str):
         prog_bar.empty()
         err_msg = str(e)
         banner.error(f"Pipeline Error: {err_msg}")
-        if any(w in err_msg for w in ["403", "Forbidden", "bot", "reloaded", "download error"]):
-            st.warning(
-                "💡 **YouTube Cloud IP Block Notice (Streamlit Cloud / AWS):**\n\n"
-                "YouTube datacenter cloud servers (AWS EC2) ko direct audio downloads se block karta hai.\n\n"
-                "**Kaise Chalana Hai (2 Easy Options):**\n"
-                "1. 🏠 **Local Machine Par Chalao:** Browser mein `http://localhost:8501` open karo — aapke laptop/home internet par YouTube 100% seamlessly download karega!\n"
-                "2. ☁️ **Streamlit Cloud Par:** Left sidebar se **'Upload Media File'** select karke audio/video file directly upload kar do, ya neeche **Instant Demo Links** click karke dekho!"
-            )
 
 
 if run_btn:
@@ -1261,6 +1190,8 @@ if run_btn:
 # ─── Analysis Results View (Segmented Tabs Layout) ───────────────────────────────
 if st.session_state.result:
     r = st.session_state.result
+    if not r.get("indexed", True):
+        st.warning("Indexing failed. Search is available for this session only.")
 
     # ── Top Hero Stats Bar ──
     stat1, stat2, stat3, stat4 = st.columns(4)
@@ -1562,6 +1493,9 @@ else:
                 with f_col_btn:
                     front_run_btn = st.button("⚡ Analyse", key="front_run_yt_btn", type="primary", use_container_width=True)
 
+    if front_input_mode == "YouTube / Local Path" and os.getenv("CAPTION_FALLBACK", "true").lower() != "false":
+        st.caption("If YouTube captions fail, FreeTranscriptAPI receives the video ID and language.")
+
     if front_run_btn:
         run_analysis_pipeline(front_source_val, front_lang)
 
@@ -1591,6 +1525,7 @@ else:
                     vid_id = sv.get("video_id", "default_session")
                     loaded_chain = load_rag_chain(video_id=vid_id)
                     st.session_state.result = {
+                        "video_id": vid_id,
                         "title": sv.get("title", "Indexed Video"),
                         "summary": sv.get("summary") or f"Indexed on {sv.get('indexed_at', 'Previously')}. Ready for RAG chat queries.",
                         "transcript": sv.get("transcript") or f"Video ID: {vid_id}\nIndexed Chunks: {sv.get('chunks_indexed', 'N/A')}\nIndexed At: {sv.get('indexed_at', '')}",

@@ -22,3 +22,10 @@ www.youtube.com_cookies.txt
 
 # Streamlit
 .streamlit/secrets.toml
+
+# React and Vercel
+node_modules/
+web/dist/
+.vercel/
+.env.*.local
+.env.local

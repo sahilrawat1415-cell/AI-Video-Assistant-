@@ -1,30 +1,10 @@
 import os
 import glob
 import subprocess
-import yt_dlp
+from utils.youtube import extract_youtube_id
 
 DOWNLOAD_DIR = "downloades"
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-
-
-import re
-
-
-def _extract_yt_id(url: str) -> str:
-    s = str(url).strip()
-    if len(s) == 11 and re.match(r"^[a-zA-Z0-9_-]{11}$", s):
-        return s
-    if "youtu.be/" in s:
-        return s.split("youtu.be/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/watch" in s:
-        m = re.search(r"[?&]v=([^&]+)", s)
-        if m:
-            return m.group(1)
-    if "youtube.com/shorts/" in s:
-        return s.split("youtube.com/shorts/")[1].split("?")[0].split("&")[0]
-    if "youtube.com/embed/" in s:
-        return s.split("youtube.com/embed/")[1].split("?")[0].split("&")[0]
-    return ""
 
 
 def _get_cookie_file() -> str | None:
@@ -71,173 +51,54 @@ def _get_cookie_file() -> str | None:
 
 
 def download_youtube_audio(url: str) -> str:
-    """Fast audio download: checks cache first, uses Chrome TLS impersonation, mobile clients, and JS challenge solving to avoid bot blocks."""
+    """Last resort for videos with unavailable captions. Never fetch arbitrary URLs."""
+    vid = extract_youtube_id(url)
+    if not vid:
+        raise ValueError("Enter a valid YouTube video link or 11-character ID.")
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    vid = _extract_yt_id(url)
-    target_url = url.strip()
-    if vid and not target_url.startswith(("http://", "https://")):
-        target_url = f"https://www.youtube.com/watch?v={vid}"
+    for ext in ("m4a", "webm", "mp4", "opus", "mp3"):
+        path = os.path.join(DOWNLOAD_DIR, f"{vid}.{ext}")
+        if os.path.isfile(path) and os.path.getsize(path) > 50000:
+            return path
 
-    if vid:
-        existing = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-        for f in existing:
-            if os.path.isfile(f) and os.path.getsize(f) > 50000 and not f.endswith(".part"):
-                print(f"⚡ Cache hit: using already downloaded audio for video ID '{vid}': {f}")
-                return f
-
-    # Detect browser impersonation target from curl-cffi (bypasses datacenter 403 Forbidden on AWS/Streamlit Cloud)
-    impersonate_target = None
     try:
-        from yt_dlp.networking.impersonate import ImpersonateTarget
-        impersonate_target = ImpersonateTarget.from_str("chrome")
-    except Exception:
-        pass
+        import yt_dlp
+    except ImportError as exc:
+        raise RuntimeError("No captions found. Install yt-dlp or upload the media file.") from exc
 
+    opts = {
+        "format": "ba[ext=m4a]/ba/b[height<=360]/b",
+        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
+        "noplaylist": True,
+        "socket_timeout": 15,
+        "retries": 1,
+        "extractor_retries": 1,
+        "quiet": True,
+        "no_warnings": True,
+        "match_filter": lambda info, **kwargs: (
+            "Wait for the completed replay." if info.get("is_live") else None
+        ),
+    }
     cookie_file = _get_cookie_file()
-
-    base_opts = {
-        # Prioritize lightweight audio-only streams (3-5MB) instead of heavy video
-        "format": "ba[ext=m4a]/ba[ext=webm]/ba/b[height<=360]/b",
-        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
-        "geo_bypass": True,
-        "nocheckcertificate": True,
-        "remote_components": ["ejs:github"],
-        "socket_timeout": 20,
-        "retries": 3,
-        "quiet": True,
-        "no_warnings": True,
-    }
-    if impersonate_target:
-        base_opts["impersonate"] = impersonate_target
-
-    # Attempt 1: Chrome TLS impersonation with cookies if provided
-    opts_with_cookie = dict(base_opts)
     if cookie_file:
-        opts_with_cookie["cookiefile"] = cookie_file
+        opts["cookiefile"] = cookie_file
     try:
-        with yt_dlp.YoutubeDL(opts_with_cookie) as ydl:
-            info = ydl.extract_info(target_url, download=True)
-            downloaded_file = ydl.prepare_filename(info)
-
-            if not os.path.exists(downloaded_file) and vid:
-                matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-                if matches:
-                    downloaded_file = matches[0]
-
-            if os.path.exists(downloaded_file) and os.path.getsize(downloaded_file) > 1000:
-                print("⚡ Successfully downloaded using Chrome TLS impersonation!")
-                return downloaded_file
-    except Exception as err1:
-        print(f"Attempt 1 failed ({err1}). Retrying with alternate strategy...")
-
-    # Attempt 2: Chrome TLS impersonation WITHOUT cookies (in case provided cookies are expired or triggering login redirects)
-    if cookie_file:
-        try:
-            with yt_dlp.YoutubeDL(base_opts) as ydl:
-                info = ydl.extract_info(target_url, download=True)
-                downloaded_file = ydl.prepare_filename(info)
-
-                if not os.path.exists(downloaded_file) and vid:
-                    matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-                    if matches:
-                        downloaded_file = matches[0]
-
-                if os.path.exists(downloaded_file) and os.path.getsize(downloaded_file) > 1000:
-                    print("⚡ Successfully downloaded using Chrome TLS impersonation (clean session)!")
-                    return downloaded_file
-        except Exception as err2:
-            print(f"Attempt 2 (clean session) failed ({err2}). Retrying with mobile clients...")
-
-    # Attempt 3: Modern mobile/web clients (web, mweb, tv, android, ios) with Chrome impersonation
-    fallback_opts = dict(base_opts)
-    if cookie_file:
-        fallback_opts["cookiefile"] = cookie_file
-    fallback_opts["format"] = "bestaudio/best"
-    fallback_opts["extractor_args"] = {
-        "youtube": {
-            "player_client": ["web", "mweb", "tv", "android", "ios"],
-        }
-    }
-    try:
-        with yt_dlp.YoutubeDL(fallback_opts) as ydl:
-            info = ydl.extract_info(target_url, download=True)
-            downloaded_file = ydl.prepare_filename(info)
-
-            if not os.path.exists(downloaded_file) and vid:
-                matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-                if matches:
-                    downloaded_file = matches[0]
-
-            if os.path.exists(downloaded_file) and os.path.getsize(downloaded_file) > 1000:
-                print("⚡ Successfully downloaded using mobile/web fallback clients!")
-                return downloaded_file
-    except Exception as err3:
-        print(f"Attempt 3 (mobile clients) failed ({err3}). Trying clean Android client...")
-
-    # Attempt 4: Direct Android client extraction without cookies (bypasses datacenter 403 blocks & PO Token requirements)
-    android_opts = {
-        "format": "ba[ext=m4a]/ba[ext=webm]/ba/b[height<=360]/b",
-        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
-        "geo_bypass": True,
-        "nocheckcertificate": True,
-        "socket_timeout": 20,
-        "retries": 3,
-        "quiet": True,
-        "no_warnings": True,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android"]
-            }
-        }
-    }
-    try:
-        with yt_dlp.YoutubeDL(android_opts) as ydl:
-            info = ydl.extract_info(target_url, download=True)
-            downloaded_file = ydl.prepare_filename(info)
-
-            if not os.path.exists(downloaded_file) and vid:
-                matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-                if matches:
-                    downloaded_file = matches[0]
-
-            if os.path.exists(downloaded_file) and os.path.getsize(downloaded_file) > 1000:
-                print("⚡ Successfully downloaded using clean Android client!")
-                return downloaded_file
-    except Exception as err4:
-        print(f"Attempt 4 (Android client) failed ({err4}). Trying browser cookies fallback...")
-
-    # Attempt 5: If running locally without cookies.txt, attempt reading cookies from installed browsers
-    if not cookie_file:
-        for browser in ["chrome", "edge", "firefox", "brave"]:
-            try:
-                b_opts = dict(fallback_opts)
-                b_opts["cookiesfrombrowser"] = (browser,)
-                with yt_dlp.YoutubeDL(b_opts) as ydl:
-                    info = ydl.extract_info(target_url, download=True)
-                    downloaded_file = ydl.prepare_filename(info)
-
-                    if not os.path.exists(downloaded_file) and vid:
-                        matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-                        if matches:
-                            downloaded_file = matches[0]
-
-                    if os.path.exists(downloaded_file) and os.path.getsize(downloaded_file) > 1000:
-                        print(f"⚡ Successfully downloaded using {browser} cookies!")
-                        return downloaded_file
-            except Exception:
-                continue
-
-    if vid:
-        matches = glob.glob(os.path.join(DOWNLOAD_DIR, f"{vid}.*"))
-        for m in matches:
-            if os.path.isfile(m) and os.path.getsize(m) > 1000 and not m.endswith(".part"):
-                return m
-
-    raise RuntimeError(
-        "YouTube blocked media stream download requests (anti-bot challenge / 403 Forbidden). "
-        "Please use the 'Upload Media File' option in the sidebar to upload your video/audio directly, "
-        "or export cookies via 'Get cookies.txt LOCALLY' extension into cookies.txt!"
-    )
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+            if info and not info.get("is_live"):
+                path = ydl.prepare_filename(info)
+                if os.path.isfile(path) and os.path.getsize(path) > 1000:
+                    return path
+    except yt_dlp.utils.DownloadError as exc:
+        message = str(exc).lower()
+        if "403" in message or "bot" in message or "429" in message:
+            reason = "YouTube rejected the server's media request."
+        elif "private" in message or "unavailable" in message:
+            reason = "The video is private or unavailable."
+        else:
+            reason = "The audio download failed."
+        raise RuntimeError(f"No accessible captions. {reason} Try uploading the media file.") from exc
+    raise RuntimeError("No captions or completed audio available. For live videos wait for the replay.")
 
 
 def chunk_audio(input_path: str, chunk_seconds: int = 600) -> list[str]:
@@ -246,7 +107,7 @@ def chunk_audio(input_path: str, chunk_seconds: int = 600) -> list[str]:
         raise FileNotFoundError(f"Audio file not found: {input_path}")
 
     base_name = os.path.splitext(os.path.basename(input_path))[0]
-    out_dir = os.path.join(DOWNLOAD_DIR, f"{base_name}_chunks")
+    out_dir = os.path.join(DOWNLOAD_DIR, f"{base_name}_{chunk_seconds}s_chunks")
     os.makedirs(out_dir, exist_ok=True)
 
     # If chunks already exist and are valid, reuse them
@@ -282,12 +143,9 @@ def chunk_audio(input_path: str, chunk_seconds: int = 600) -> list[str]:
 
 def process_input(source: str, language: str = "english") -> list[str]:
     s = str(source).strip()
-    is_yt = (
-        s.startswith(("http://", "https://"))
-        or "youtube.com" in s
-        or "youtu.be" in s
-        or bool(_extract_yt_id(s))
-    )
+    is_yt = bool(extract_youtube_id(s))
+    if not is_yt and s.lower().startswith(("http://", "https://")):
+        raise ValueError("Please supply a valid YouTube video link, not a playlist or other URL.")
     if is_yt and not os.path.exists(s):
         print(f"Detected YouTube source. Downloading audio from: {s}")
         audio_path = download_youtube_audio(s)
