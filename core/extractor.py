@@ -1,8 +1,9 @@
 import os
+import re
+
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 
 
 def _get_groq_api_key() -> str | None:
@@ -15,32 +16,6 @@ def _get_groq_api_key() -> str | None:
         except Exception:
             pass
     return key
-
-
-def get_llm():
-    return ChatGroq(
-        model="qwen/qwen3.8-27b",
-        groq_api_key=_get_groq_api_key(),
-        temperature=0.3,
-        max_tokens=800,
-    )
-
-
-def build_chain(system_prompt: str):
-    llm = get_llm()
-    return (
-        RunnablePassthrough()
-        | RunnableLambda(lambda x: {"text": x})
-        | ChatPromptTemplate.from_messages([
-            ("system", system_prompt),
-            ("human", "{text}"),
-        ])
-        | llm
-        | StrOutputParser()
-    )
-
-
-import re
 
 
 def _clean_numbered_list(text: str, max_items: int = 7) -> str:
@@ -81,51 +56,6 @@ def _clean_numbered_list(text: str, max_items: int = 7) -> str:
             break
 
     return "\n".join(cleaned_items)
-
-
-def extract_action_items(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert meeting and content analyst. From the transcript provided, "
-        "extract strictly 5 to 7 of the most impactful, practical action items or next steps. "
-        "Rules: "
-        "- Provide strictly 5 to 7 items (minimum 5, maximum 7). Do NOT output more than 7. "
-        "- Format as a clean numbered list: 1., 2., 3., 4., 5., etc. "
-        "- Each item must have the number and complete text on the SAME line (e.g., '1. Next step text'). "
-        "- DO NOT split the number and text across multiple lines. "
-        "- NEVER use markdown bold asterisks (**). Output plain text only."
-    )
-    raw = chain.invoke(transcript)
-    return _clean_numbered_list(raw, max_items=7)
-
-
-def extract_key_decisions(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert meeting and content analyst. From the transcript provided, "
-        "extract strictly 5 to 7 of the most critical decisions made, primary conclusions, or main takeaways. "
-        "Rules: "
-        "- Provide strictly 5 to 7 items (minimum 5, maximum 7). Do NOT output more than 7. "
-        "- Format as a clean numbered list: 1., 2., 3., 4., 5., etc. "
-        "- Each item must have the number and complete text on the SAME line (e.g., '1. Decision text'). "
-        "- DO NOT split the number and text across multiple lines. "
-        "- NEVER use markdown bold asterisks (**). Output plain text only."
-    )
-    raw = chain.invoke(transcript)
-    return _clean_numbered_list(raw, max_items=7)
-
-
-def extract_questions(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert meeting and content analyst. Based on the transcript provided, "
-        "generate strictly 3 to 5 insightful questions that can be asked about this content. "
-        "Rules: "
-        "- Provide strictly 3 to 5 items. "
-        "- Format as a clean numbered list: 1., 2., 3., etc. "
-        "- Each item must have the number and complete text on the SAME line (e.g., '1. Question text'). "
-        "- DO NOT split the number and text across multiple lines. "
-        "- NEVER use markdown bold asterisks (**). Output plain text only."
-    )
-    raw = chain.invoke(transcript)
-    return _clean_numbered_list(raw, max_items=5)
 
 
 def _transcript_highlights(transcript: str) -> dict:

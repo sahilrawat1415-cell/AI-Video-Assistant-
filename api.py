@@ -1,4 +1,3 @@
-import os
 import time
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -17,9 +16,8 @@ load_dotenv(dotenv_path=ENV_FILE, override=True)
 # ── Core pipeline imports ────────────────────────────────────────────────────────
 from utils.youtube import extract_video_id, extract_youtube_id
 from utils.audio_processor import process_input
-from core.transcriber import transcribe_all, TranscriptResult, get_youtube_transcript
-from core.summarize import summarize, generate_title
-from core.extractor import extract_action_items, extract_key_decisions, extract_questions, extract_all_insights
+from core.transcriber import transcribe_all, get_youtube_transcript
+from core.extractor import extract_all_insights
 from core.rag_engine import TranscriptSearch, build_rag_chain, load_rag_chain, ask_question
 from core.vector_store import load_vector_store, list_indexed_videos
 

@@ -11,14 +11,13 @@ venv/
 ENV/
 
 # Sensitive
-.env
+.env*
+!.env.example
 
 # Media & Database generated data
 downloades/
 vector_db/
 *cookies*.txt
-cookies.txt
-www.youtube.com_cookies.txt
 
 # Streamlit
 .streamlit/secrets.toml
@@ -27,5 +26,3 @@ www.youtube.com_cookies.txt
 node_modules/
 web/dist/
 .vercel/
-.env.*.local
-.env.local

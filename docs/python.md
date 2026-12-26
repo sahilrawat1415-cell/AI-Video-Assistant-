@@ -14,7 +14,6 @@ An enterprise-ready AI meeting and video intelligence system built with **FastAP
 * **Timestamp-Grounded RAG**: Answers cite exact timestamps (e.g., `[02:15]`) so you can jump directly to where a topic was spoken.
 * **Multi-Video Session Library**: ChromaDB persists indexed sessions with a searchable video catalog; easily switch between meetings without re-processing.
 * **High-Speed FFmpeg Audio Chunking**: Stream-segments audio into lightweight 16kHz mono MP3 chunks to minimize memory footprint and latency.
-* **Map-Reduce Summarization**: Transcripts exceeding 10,000 characters automatically run through a concurrent map-reduce LLM pipeline to preserve all critical facts.
 * **Structured Insights Extraction**: Automatically pulls **Action Items**, **Key Decisions**, and **Follow-up Questions**.
 * **Dual-Mode Architecture**:
   * **REST API** powered by FastAPI (with OpenAPI / Swagger docs).
@@ -53,7 +52,6 @@ An enterprise-ready AI meeting and video intelligence system built with **FastAP
 ┌─────────────────────────────────┐                   ┌─────────────────────────────────┐
 │     LLM Executive Insights      │                   │    ChromaDB Vector Store        │
 │  - Title Generation             │                   │  - all-MiniLM-L6-v2 Embeddings  │
-│  - Map-Reduce Summary           │                   │  - Video ID & Timestamp Meta    │
 │  - Action Items Extraction      │                   │  - Multi-Video Catalog          │
 │  - Key Decisions & Questions    │                   └────────────────┬────────────────┘
 └─────────────────────────────────┘                                    │
@@ -196,7 +194,6 @@ python main.py
 │   ├── __init__.py
 │   ├── extractor.py       # Action items, decisions & questions extraction
 │   ├── rag_engine.py      # LangChain LCEL chain with timestamp grounding
-│   ├── summarize.py       # Map-reduce & direct summarization
 │   ├── transcriber.py     # Groq Whisper & Sarvam AI STT with timestamps
 │   └── vector_store.py    # ChromaDB multi-video catalog & semantic retrieval
 ├── utils/

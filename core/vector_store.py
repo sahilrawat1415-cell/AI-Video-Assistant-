@@ -1,20 +1,11 @@
 import os
 import json
-import time
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 import streamlit as st
-try:
-    from langchain_chroma import Chroma
-except ImportError:
-    from langchain_community.vectorstores import Chroma
-
-try:
-    from langchain_huggingface import HuggingFaceEmbeddings
-except ImportError:
-    from langchain_community.embeddings import HuggingFaceEmbeddings
-
+from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
 
@@ -150,7 +141,6 @@ def _safe_chroma_init(embeddings) -> Chroma:
     except KeyError:
         # ChromaDB's SharedSystemClient has a stale cached reference; clear it.
         try:
-            import chromadb
             from chromadb.api.shared_system_client import SharedSystemClient
             SharedSystemClient._identifier_to_system.clear()
         except Exception:
