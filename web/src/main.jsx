@@ -19,7 +19,6 @@ import {
   MessageSquareText,
   ListChecks,
   AlignLeft,
-  Send,
   Clock3,
   X,
   CircleHelp,
@@ -34,7 +33,8 @@ import "@fontsource/jetbrains-mono/500.css";
 import "./style.css";
 import demos from "./demos.json";
 import { parseText, captions, transcript, formatTime } from "./source";
-import { localBrief, retrieve, groq } from "./analysis";
+import { localBrief, groqBrief } from "./analysis";
+import Chat from "./Chat";
 import { transcribe } from "./speech";
 import { Artwork } from "./Artwork";
 
@@ -196,7 +196,7 @@ function Home({ add, apiKey, open }) {
       if (apiKey) {
         setProgress("Generating brief…");
         try {
-          brief = await groq(apiKey, source.rows, "", signal);
+          brief = await groqBrief(apiKey, source.rows, signal);
           kind = "AI summary";
         } catch {
           kind = "Groq unavailable · Showing transcript highlights";
@@ -502,8 +502,9 @@ function Popup({ name, apiKey, save, close }) {
             memory.
           </p>
           <p>
-            The library is stored locally. Settings lets you enable optional
-            Groq summaries and chat.
+            The library is stored locally. Chat sends your question, recent
+            turns and selected video text to Groq through Vercel. Expand Sources
+            to check the evidence. A personal Groq key is optional.
           </p>
         </>
       ) : (
@@ -516,8 +517,8 @@ function Popup({ name, apiKey, save, close }) {
         >
           <h3>AI summaries and chat</h3>
           <p>
-            By default, the app extracts highlights and finds matching passages
-            on your device. Add a personal{" "}
+            Chat works without a personal key. To enable AI summaries and use
+            your own quota for chat, add a personal{" "}
             <a
               href="https://console.groq.com/keys"
               target="_blank"
@@ -541,7 +542,7 @@ function Popup({ name, apiKey, save, close }) {
           </label>
           <small>
             <LockKeyhole />
-            Kept in memory until refresh. Clear to disable.
+            Kept until refresh. Clear to use default chat.
           </small>
           <button className="primary">
             <Check />
@@ -639,7 +640,7 @@ function Results({ entry, apiKey, home, settings, update }) {
     setBusy(true);
     setError("");
     try {
-      const brief = await groq(apiKey, rows, "", signal);
+      const brief = await groqBrief(apiKey, rows, signal);
       if (!signal.aborted) update(brief);
     } catch (e) {
       if (!signal.aborted)
@@ -654,8 +655,6 @@ function Results({ entry, apiKey, home, settings, update }) {
   }
   const [tab, setTab] = useState(0),
     [search, setSearch] = useState(""),
-    [question, setQuestion] = useState(""),
-    [chat, setChat] = useState([]),
     [busy, setBusy] = useState(false);
   const job = useRef(null);
   useEffect(() => () => job.current?.abort(), []);
@@ -679,29 +678,6 @@ function Results({ entry, apiKey, home, settings, update }) {
   const lines = rows.filter((r) =>
     r.text.toLowerCase().includes(search.toLowerCase()),
   );
-  async function ask(e) {
-    e.preventDefault();
-    const q = question.trim();
-    if (!q || busy) return;
-    const { signal } = (job.current = new AbortController());
-    setBusy(true);
-    setQuestion("");
-    const refs = retrieve(rows, q);
-    let answer = refs.length
-      ? "Matching transcript passages"
-      : "No matching passages. Try a keyword from the transcript.";
-    if (apiKey) {
-      try {
-        answer = await groq(apiKey, rows, q, signal);
-      } catch {
-        answer = "Groq unavailable. Showing matching passages.";
-      }
-    }
-    if (!signal.aborted) {
-      setChat((old) => [...old, { q, answer, refs }]);
-      setBusy(false);
-    }
-  }
   function download() {
     const url = URL.createObjectURL(
       new Blob([transcript(rows)], { type: "text/plain" }),
@@ -833,48 +809,12 @@ function Results({ entry, apiKey, home, settings, update }) {
               {lines.length ? renderLines(lines) : <p>No matching lines.</p>}
             </>
           )}
-          {tab === 3 && (
-            <>
-              {!apiKey && (
-                <p>
-                  Find relevant passages by keyword.{" "}
-                  <button className="link" onClick={settings}>
-                    Enable Groq for generated answers
-                  </button>
-                </p>
-              )}
-              {chat.map((item, i) => (
-                <article key={i}>
-                  <strong>{item.q}</strong>
-                  <CitedText id={id} text={item.answer} />
-                  {renderLines(item.refs)}
-                </article>
-              ))}
-              <form className="fields" onSubmit={ask}>
-                <input
-                  className="field"
-                  aria-label="Question"
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Ask about this video…"
-                  maxLength={800}
-                />
-                <button className="primary" disabled={busy || !question.trim()}>
-                  <Send />
-                  {busy ? "Thinking…" : "Ask"}
-                </button>
-              </form>
-              {chat.length > 0 && (
-                <button
-                  className="link"
-                  disabled={busy}
-                  onClick={() => setChat([])}
-                >
-                  Clear chat
-                </button>
-              )}
-            </>
-          )}
+          <Chat
+            active={tab === 3}
+            rows={rows}
+            apiKey={apiKey}
+            renderLines={renderLines}
+          />
         </div>
       </div>
     </section>

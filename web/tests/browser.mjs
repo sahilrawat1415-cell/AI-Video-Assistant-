@@ -39,9 +39,41 @@ try {
   await page.getByLabel("Search transcript").fill("countdown");
   assert((await page.locator(".segment").count()) > 0);
   await click("Chat");
-  await page.getByLabel("Question").fill("confidence");
+  await page.route("**/api/chat", async (route) => {
+    const body = route.request().postDataJSON();
+    assert.equal(body.question, "How can I build confidence?");
+    assert(body.passages.length > 0);
+    assert.equal(body.key, undefined);
+    await route.fulfill({
+      json: { answer: "Start small and practise every day.", sources: [0] },
+    });
+  });
+  await page.getByLabel("Question").fill("How can I build confidence?");
   await click("Ask");
-  assert((await page.locator("article .segment").count()) > 0);
+  await page.locator(".answer").waitFor();
+  assert.equal(
+    await page.locator(".answer").innerText(),
+    "Start small and practise every day.",
+  );
+  assert.equal(
+    await page.locator("article .segment").first().isVisible(),
+    false,
+  );
+  await page.locator("summary").click();
+  assert(await page.locator("article .segment").first().isVisible());
+  await page.unroute("**/api/chat");
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({ status: 429, json: { error: "limit" } }),
+  );
+  await page.getByLabel("Question").fill("Can you give an example?");
+  await click("Ask");
+  await page.getByRole("alert").waitFor();
+  assert.equal(
+    await page.getByLabel("Question").inputValue(),
+    "Can you give an example?",
+  );
+  assert.equal(await page.locator("article").count(), 1);
+  await page.unroute("**/api/chat");
   await click("New analysis");
   await click("Paste transcript");
   await page

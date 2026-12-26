@@ -22,7 +22,9 @@ The Vercel site runs independently of the Python server. It accepts public YouTu
 
 - The browser sends a validated video ID and language preference to [FreeTranscriptAPI](https://freetranscriptapi.com/docs). The anonymous limit is 20 requests per hour per IP. Live broadcasts may need to finish before replay captions are available. For inaccessible captions, paste a transcript or choose a recording you have permission to process.
 - Uploads use multilingual Whisper Tiny on the device. The first run downloads the model. Large recordings may exceed device memory. The original media stays local.
-- Local mode extracts relevant passages and explicit decisions, actions and questions. Add a personal Groq key under Settings for generated summaries and answers. Questions and selected transcript text then go directly to Groq. The key remains in memory until refresh. Long summaries sample across the recording. Browser search uses term ranking. The optional Python stack provides Chroma retrieval.
+- Chat uses a Vercel function at /api/chat to send your question, up to two recent turns and selected transcript text to Groq. The response is a plain-language answer. Expand Sources for the supporting passages and timestamps. The function does not persist chat content. A browser with an already available LanguageModel can also offer on-device answers.
+- The server reads GROQ_API_KEY from Vercel Production secrets. Local Vite dev and preview use the repository root .env file or the server environment. Keep this value out of client variables. A personal key under Settings overrides hosted chat and enables generated summaries. With that option, the browser calls Groq directly and keeps the key in memory until refresh.
+- The function limits request sizes, uses a fixed model and allows eight requests per minute per IP per server instance. For a high-traffic deployment, configure a shared Vercel Firewall rate limit. Groq account quotas also apply.
 
 ## Build and verify
 

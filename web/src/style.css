@@ -934,3 +934,79 @@ dialog .primary {
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+.chat-start {
+  padding: 12px 0 0;
+}
+.chat-start > svg {
+  color: var(--blue);
+  width: 26px;
+  height: 26px;
+}
+.chat-start h2 {
+  margin: 10px 0 0;
+}
+.results .chat-start p {
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 8px 0 16px;
+  color: var(--muted);
+}
+.prompts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.prompts button,
+.asked {
+  background: #eef3ff;
+  color: #1338a7;
+  border-radius: 12px;
+  padding: 10px 13px;
+  line-height: 1.5;
+}
+.prompts button {
+  font-size: 13px;
+}
+.prompts button:hover {
+  background: #dfe9ff;
+}
+.asked {
+  display: block;
+  width: fit-content;
+  margin-left: auto;
+  max-width: 94%;
+  font-size: 15px;
+}
+.results .chat .answer {
+  margin: 15px 0 12px;
+  line-height: 1.7;
+  color: inherit;
+}
+.chat summary {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+.chat .segment {
+  color: var(--muted);
+  font-size: 14px;
+}
+.chat .link,
+.device-mode {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.results .chat .fields {
+  margin: 22px 0 10px;
+  flex-wrap: nowrap;
+}
+.results .chat .fields .field {
+  flex: 1;
+  height: 48px;
+}
+.chat small {
+  font-size: 12px;
+}
