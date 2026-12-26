@@ -1,4 +1,4 @@
-﻿import { chromium } from "playwright-core";
+import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,7 +64,29 @@ try {
   await shot("result");
   await click("Transcript");
   assert((await page.locator(".segment a").count()) > 0);
-  console.log("YouTube caption flow passed");
+  const link = page.locator(".segment a").last();
+  const start = parseInt(
+    new URL(await link.getAttribute("href")).searchParams.get("t"),
+    10,
+  );
+  await link.click();
+  const player = page.locator(".video-frame iframe");
+  await player.waitFor();
+  assert.equal(
+    new URL(await player.getAttribute("src")).searchParams.get("start"),
+    String(start),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const player = document.querySelector(".video-frame iframe");
+    return (
+      player &&
+      player.clientWidth > 0 &&
+      player.getAttribute("src").includes("start=")
+    );
+  });
+  await shot("player");
+  console.log("YouTube caption and player flow passed");
 } finally {
   await browser.close();
 }

@@ -1,4 +1,4 @@
-﻿import os
+import os
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -36,6 +36,16 @@ class YouTubeTests(unittest.TestCase):
         self.assertEqual(fetch_captions("jNQXAC9IVRw", "english"), [])
         http.assert_not_called()
 
+    @patch("sys.argv", ["app.py"])
+    def test_hosted_entrypoint_is_inactive(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"))
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.radio)
+        self.assertFalse(app.button)
+        self.assertFalse(app.text_input)
+
+    @patch("sys.argv", ["app.py", "--local"])
     @patch.dict(os.environ, CAPTION_FALLBACK="true")
     @patch("utils.youtube.requests.get")
     @patch("utils.youtube.YouTubeTranscriptApi", side_effect=RuntimeError)

@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import json
 import html
@@ -12,7 +13,12 @@ load_dotenv(dotenv_path=ENV_FILE, override=True)
 
 import streamlit as st
 
-# Sync Streamlit Cloud secrets into os.environ
+# The retired Community Cloud entry point receives no script arguments.
+# Opt into the legacy local UI only when starting the Python process yourself.
+if "--local" not in sys.argv[1:]:
+    st.stop()
+
+# Load optional secrets for local use.
 try:
     for k, v in st.secrets.items():
         if isinstance(v, str) and k not in os.environ:

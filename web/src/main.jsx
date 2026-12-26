@@ -553,6 +553,56 @@ function Popup({ name, apiKey, save, close }) {
   );
 }
 
+function VideoPlayer({ id, title, position, play }) {
+  return (
+    <aside className="video-side">
+      <div className="video-frame">
+        {position ? (
+          <iframe
+            key={position.request}
+            title={title}
+            src={
+              "https://www.youtube-nocookie.com/embed/" +
+              id +
+              "?autoplay=1&playsinline=1&start=" +
+              position.seconds
+            }
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+          />
+        ) : (
+          <button aria-label="Play video" onClick={() => play(0)}>
+            <img
+              src={"https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
+            <span>
+              <Play fill="currentColor" />
+            </span>
+          </button>
+        )}
+      </div>
+      <div className="video-meta">
+        <small>
+          <Clock3 />
+          {position
+            ? "Selected " + formatTime(position.seconds)
+            : "Select a timestamp to play"}
+        </small>
+        <a
+          href={"https://youtu.be/" + id + "?t=" + (position?.seconds ?? 0)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          YouTube <ArrowUpRight />
+        </a>
+      </div>
+    </aside>
+  );
+}
+
 function CitedText({ id, text }) {
   if (!id) return <p>{text}</p>;
   return (
@@ -610,6 +660,22 @@ function Results({ entry, apiKey, home, settings, update }) {
   const job = useRef(null);
   useEffect(() => () => job.current?.abort(), []);
   const { rows, id } = entry;
+  const [position, setPosition] = useState(null);
+  const workspace = useRef(null);
+  function play(seconds) {
+    setPosition((prev) => ({ seconds, request: (prev?.request ?? 0) + 1 }));
+    const top = workspace.current.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight / 2)
+      workspace.current.scrollIntoView({ block: "start" });
+  }
+  function onCitation(event) {
+    if (!id || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    const link = event.target.closest("a.citation, .segment a");
+    if (!link) return;
+    event.preventDefault();
+    play(parseInt(new URL(link.href).searchParams.get("t"), 10));
+  }
   const lines = rows.filter((r) =>
     r.text.toLowerCase().includes(search.toLowerCase()),
   );
@@ -671,7 +737,7 @@ function Results({ entry, apiKey, home, settings, update }) {
       </div>
     ));
   return (
-    <section className="page">
+    <section className={id ? "page watch" : "page"}>
       <button className="link" onClick={home}>
         <ArrowLeft />
         New analysis
@@ -683,129 +749,133 @@ function Results({ entry, apiKey, home, settings, update }) {
           .reduce((n, r) => n + r.text.split(/\s+/).length, 0)
           .toLocaleString()}{" "}
         words{" "}
-        {id && (
-          <a href={"https://youtu.be/" + id} target="_blank" rel="noreferrer">
-            <Play />
-            YouTube
-          </a>
-        )}
       </small>
-      <div className="panel results">
-        <div className="tabs">
-          {["Overview", "Insights", "Transcript", "Chat"].map((label, i) => {
-            const Icon = [AlignLeft, ListChecks, FileText, MessageSquareText][
-              i
-            ];
-            return (
-              <button
-                key={label}
-                onClick={() => setTab(i)}
-                aria-pressed={tab === i}
-              >
-                <Icon />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        {tab === 0 && (
-          <>
-            <h2>
-              {entry.kind.includes("highlights")
-                ? "Transcript highlights"
-                : "Executive summary"}
-            </h2>
-            <CitedText text={entry.summary} id={id} />
-            {entry.kind.includes("highlights") && (
-              <>
-                <button className="link" onClick={generate} disabled={busy}>
-                  <Sparkles />
-                  {apiKey
-                    ? "Generate AI summary"
-                    : "Set up Groq for an AI summary"}
-                </button>
-                {error && <p role="alert">{error}</p>}
-              </>
-            )}
-          </>
+      <div ref={workspace} className={id ? "watch-grid" : ""}>
+        {id && (
+          <VideoPlayer
+            id={id}
+            title={entry.title}
+            position={position}
+            play={play}
+          />
         )}
-        {tab === 1 &&
-          [
-            ["Action items", "action_items"],
-            ["Key decisions", "key_decisions"],
-            ["Open questions", "open_questions"],
-          ].map(([label, field]) => (
-            <section key={field}>
-              <h3>{label}</h3>
-              <CitedText
-                id={id}
-                text={entry[field] || "No explicit matches found."}
-              />
-            </section>
-          ))}
-        {tab === 2 && (
-          <>
-            <div className="fields">
-              <label className="field">
-                <Search />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search transcript"
-                  aria-label="Search transcript"
+        <div className="panel results" onClick={onCitation}>
+          <div className="tabs">
+            {["Overview", "Insights", "Transcript", "Chat"].map((label, i) => {
+              const Icon = [AlignLeft, ListChecks, FileText, MessageSquareText][
+                i
+              ];
+              return (
+                <button
+                  key={label}
+                  onClick={() => setTab(i)}
+                  aria-pressed={tab === i}
+                >
+                  <Icon />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {tab === 0 && (
+            <>
+              <h2>
+                {entry.kind.includes("highlights")
+                  ? "Transcript highlights"
+                  : "Executive summary"}
+              </h2>
+              <CitedText text={entry.summary} id={id} />
+              {entry.kind.includes("highlights") && (
+                <>
+                  <button className="link" onClick={generate} disabled={busy}>
+                    <Sparkles />
+                    {apiKey
+                      ? "Generate AI summary"
+                      : "Set up Groq for an AI summary"}
+                  </button>
+                  {error && <p role="alert">{error}</p>}
+                </>
+              )}
+            </>
+          )}
+          {tab === 1 &&
+            [
+              ["Action items", "action_items"],
+              ["Key decisions", "key_decisions"],
+              ["Open questions", "open_questions"],
+            ].map(([label, field]) => (
+              <section key={field}>
+                <h3>{label}</h3>
+                <CitedText
+                  id={id}
+                  text={entry[field] || "No explicit matches found."}
                 />
-              </label>
-              <button className="primary" onClick={download}>
-                <Download />
-                Download TXT
-              </button>
-            </div>
-            {lines.length ? renderLines(lines) : <p>No matching lines.</p>}
-          </>
-        )}
-        {tab === 3 && (
-          <>
-            {!apiKey && (
-              <p>
-                Find relevant passages by keyword.{" "}
-                <button className="link" onClick={settings}>
-                  Enable Groq for generated answers
-                </button>
-              </p>
-            )}
-            {chat.map((item, i) => (
-              <article key={i}>
-                <strong>{item.q}</strong>
-                <CitedText id={id} text={item.answer} />
-                {renderLines(item.refs)}
-              </article>
+              </section>
             ))}
-            <form className="fields" onSubmit={ask}>
-              <input
-                className="field"
-                aria-label="Question"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask about this video…"
-                maxLength={800}
-              />
-              <button className="primary" disabled={busy || !question.trim()}>
-                <Send />
-                {busy ? "Thinking…" : "Ask"}
-              </button>
-            </form>
-            {chat.length > 0 && (
-              <button
-                className="link"
-                disabled={busy}
-                onClick={() => setChat([])}
-              >
-                Clear chat
-              </button>
-            )}
-          </>
-        )}
+          {tab === 2 && (
+            <>
+              <div className="fields">
+                <label className="field">
+                  <Search />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search transcript"
+                    aria-label="Search transcript"
+                  />
+                </label>
+                <button className="primary" onClick={download}>
+                  <Download />
+                  Download TXT
+                </button>
+              </div>
+              {lines.length ? renderLines(lines) : <p>No matching lines.</p>}
+            </>
+          )}
+          {tab === 3 && (
+            <>
+              {!apiKey && (
+                <p>
+                  Find relevant passages by keyword.{" "}
+                  <button className="link" onClick={settings}>
+                    Enable Groq for generated answers
+                  </button>
+                </p>
+              )}
+              {chat.map((item, i) => (
+                <article key={i}>
+                  <strong>{item.q}</strong>
+                  <CitedText id={id} text={item.answer} />
+                  {renderLines(item.refs)}
+                </article>
+              ))}
+              <form className="fields" onSubmit={ask}>
+                <input
+                  className="field"
+                  aria-label="Question"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Ask about this video…"
+                  maxLength={800}
+                />
+                <button className="primary" disabled={busy || !question.trim()}>
+                  <Send />
+                  {busy ? "Thinking…" : "Ask"}
+                </button>
+              </form>
+              {chat.length > 0 && (
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={() => setChat([])}
+                >
+                  Clear chat
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
