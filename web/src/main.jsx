@@ -378,7 +378,7 @@ function Home({ add, apiKey, open }) {
           <small>
             {
               [
-                "Public YouTube videos with captions · Video IDs are sent to FreeTranscriptAPI",
+                "Public YouTube videos with captions · Captions come from YouTube or FreeTranscriptAPI",
                 "MP4, WebM, MP3 or WAV up to 200 MB · Whisper downloads on first use and runs locally",
                 "Plain text, SRT or VTT · Timestamps are optional",
               ][mode]
@@ -491,10 +491,10 @@ function Popup({ name, apiKey, save, close }) {
             be returned.
           </p>
           <p>
-            FreeTranscriptAPI receives the video ID and language. It allows 20
-            requests per hour per IP. For missing captions, copy the text from
-            YouTube’s “Show transcript” or use a file you have permission to
-            process.
+            Vercel requests public captions from YouTube. If that fails, it can
+            send the video ID and language to FreeTranscriptAPI. For missing
+            captions, copy the text from YouTube’s “Show transcript” or use a
+            file you have permission to process.
           </p>
           <p>
             Media stays in your browser. The first upload downloads a

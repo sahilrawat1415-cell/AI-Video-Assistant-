@@ -62,11 +62,13 @@ def fetch_captions(video_id: str, language: str) -> list[dict]:
     except Exception as exc:
         logging.warning("YouTube caption lookup failed (%s)", type(exc).__name__)
 
-    if os.getenv("CAPTION_FALLBACK", "true").lower() != "false":
+    key = os.getenv("FREETRANSCRIPT_API_KEY", "").strip()
+    if key and os.getenv("CAPTION_FALLBACK", "true").lower() != "false":
         try:
             response = requests.get(
                 "https://api.freetranscriptapi.com/v1/transcript",
                 params={"video_url": video_id, "lang": preferred},
+                headers={"Authorization": f"Bearer {key}"},
                 timeout=18,
             )
             response.raise_for_status()

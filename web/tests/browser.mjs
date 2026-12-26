@@ -12,7 +12,7 @@ try {
     if (m.type() === "error") console.log(m.text().slice(0, 300));
   });
   page.on("response", (r) => {
-    if (r.url().includes("transcript?"))
+    if (r.url().endsWith("/api/captions"))
       console.log("caption response", r.status());
   });
   const click = (label) =>

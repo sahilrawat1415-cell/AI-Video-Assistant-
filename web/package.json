@@ -14,7 +14,8 @@
     "@huggingface/transformers": "^4.3.2",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "youtube-transcript-plus": "2.0.6"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.4.0",

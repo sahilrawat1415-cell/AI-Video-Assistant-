@@ -1,4 +1,4 @@
-﻿export function videoId(value) {
+export function videoId(value) {
   const raw = value.trim(),
     valid = /^[\w-]{11}$/;
   if (valid.test(raw)) return raw;
@@ -39,44 +39,37 @@ export async function captions(value, language, signal) {
     throw Error(
       "Enter a YouTube video link or an 11-character video ID. Playlists need an individual video link.",
     );
-  const params = new URLSearchParams({ video_url: id, lang: language });
   let res;
   try {
-    res = await fetch(
-      "https://api.freetranscriptapi.com/v1/transcript?" + params,
-      {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-        referrerPolicy: "no-referrer",
-      },
-    );
+    res = await fetch("/api/captions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, lang: language }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    });
   } catch {
     throw Error(
       "Could not reach the caption service. Retry, paste a transcript or upload your recording.",
     );
   }
+  const data = await res.json().catch(() => null);
   if (res.status === 429)
     throw Error(
-      "Caption service hourly limit reached. Try again later, paste the transcript or upload your recording.",
+      "Caption request limit reached. Try again in a minute or paste a transcript.",
     );
-  if (res.status >= 500)
+  if (data?.error === "backup_credits")
+    throw Error(
+      "The caption service is out of credits. Paste a transcript or upload your recording.",
+    );
+  if (["backup_auth", "backup_unconfigured"].includes(data?.error))
+    throw Error(
+      "YouTube could not supply captions and the backup service needs a valid key. Paste a transcript or upload your recording.",
+    );
+  if (!res.ok && res.status !== 404)
     throw Error(
       "The caption service is temporarily unavailable. Try again later or paste your transcript.",
     );
-  const data = await res.json().catch(() => null);
-  const rows = Array.isArray(data?.transcript)
-    ? data.transcript
-        .filter(
-          (s) =>
-            typeof s?.text === "string" &&
-            s.text.trim() &&
-            Number.isFinite(s.start) &&
-            s.start >= 0,
-        )
-        .map((s) => ({
-          start: s.start,
-          text: s.text.trim().replace(/\s+/g, " "),
-        }))
-    : [];
+  const rows = Array.isArray(data?.transcript) ? data.transcript : [];
   if (!res.ok || !rows.length)
     throw Error(
       "No accessible captions were returned. Check that the video is public and has captions. For live streams, wait for the replay or paste a transcript.",

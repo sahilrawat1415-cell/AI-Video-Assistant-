@@ -1,6 +1,6 @@
 # Optional local Python tools
 
-Streamlit, FastAPI and the CLI first request captions directly from YouTube. Cloud-hosted requests can be blocked. If direct captions fail or are empty, the fallback sends only the video ID and language to FreeTranscriptAPI before attempting audio extraction. Set `CAPTION_FALLBACK=false` to disable this provider. Run `python -m unittest discover -s tests` to verify the fallback without external requests.
+Streamlit, FastAPI and the CLI first request captions directly from YouTube. Cloud-hosted requests can be blocked. Set `FREETRANSCRIPT_API_KEY` in the root `.env` to enable a backup that sends the video ID and language to FreeTranscriptAPI before attempting audio extraction. Set `CAPTION_FALLBACK=false` to disable this provider. Run `python -m unittest discover -s tests` to verify the fallback without external requests.
 
 An enterprise-ready AI meeting and video intelligence system built with **FastAPI**, **Streamlit**, **LangChain**, **Groq**, **Sarvam AI**, and **ChromaDB**. It transcribes English and Hinglish videos, generates structured executive insights, and provides timestamp-grounded Retrieval-Augmented Generation (RAG) chat.
 

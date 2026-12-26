@@ -29,10 +29,17 @@ class YouTubeTests(unittest.TestCase):
         self.assertEqual(get_youtube_transcript("jNQXAC9IVRw").timestamped_text, "[01:02] One line")
         http.assert_not_called()
 
-    @patch.dict(os.environ, CAPTION_FALLBACK="false")
+    @patch.dict(os.environ, CAPTION_FALLBACK="false", FREETRANSCRIPT_API_KEY="test-only")
     @patch("utils.youtube.YouTubeTranscriptApi", side_effect=RuntimeError)
     @patch("utils.youtube.requests.get")
     def test_opt_out(self, http, api):
+        self.assertEqual(fetch_captions("jNQXAC9IVRw", "english"), [])
+        http.assert_not_called()
+
+    @patch.dict(os.environ, CAPTION_FALLBACK="true", FREETRANSCRIPT_API_KEY="")
+    @patch("utils.youtube.YouTubeTranscriptApi", side_effect=RuntimeError)
+    @patch("utils.youtube.requests.get")
+    def test_no_anonymous_requests(self, http, api):
         self.assertEqual(fetch_captions("jNQXAC9IVRw", "english"), [])
         http.assert_not_called()
 
@@ -46,7 +53,7 @@ class YouTubeTests(unittest.TestCase):
         self.assertFalse(app.text_input)
 
     @patch("sys.argv", ["app.py", "--local"])
-    @patch.dict(os.environ, CAPTION_FALLBACK="true")
+    @patch.dict(os.environ, CAPTION_FALLBACK="true", FREETRANSCRIPT_API_KEY="test-only")
     @patch("utils.youtube.requests.get")
     @patch("utils.youtube.YouTubeTranscriptApi", side_effect=RuntimeError)
     @patch("core.extractor._get_groq_api_key", return_value=None)
@@ -72,5 +79,6 @@ class YouTubeTests(unittest.TestCase):
         self.assertIn("Friday", result["rag_chain"].invoke("ship"))
         self.assertIn("Friday", result["key_decisions"])
         http.assert_any_call("https://api.freetranscriptapi.com/v1/transcript",
-                             params={"video_url": "jNQXAC9IVRw", "lang": "hi"}, timeout=18)
+                             params={"video_url": "jNQXAC9IVRw", "lang": "hi"},
+                             headers={"Authorization": "Bearer test-only"}, timeout=18)
         audio.assert_not_called()
