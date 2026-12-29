@@ -6,6 +6,70 @@ Analyse a video from its YouTube link, an uploaded recording or pasted captions.
 
 [![AI Video Assistant workspace](docs/workspace.png)](https://ai-video-assistant-rag.vercel.app/)
 
+## System architecture
+
+### React app on Vercel
+
+Blue outlines mark browser components. Orange outlines mark Vercel functions and external services. Dashed arrows show fallback or optional paths.
+
+```mermaid
+flowchart TD
+    link(["YouTube link"]) -->|"Video ID and language"| captions["Vercel · POST /api/captions"]
+    captions --> direct["YouTube captions"]
+    direct -.->|"Fallback"| backup["FreeTranscriptAPI"]
+    direct --> transcript
+    backup --> transcript
+    file(["Audio or video file"]) --> whisper["Whisper Tiny in a browser worker"]
+    paste(["Text, SRT or WebVTT"]) --> parser["Browser parser"]
+    whisper --> transcript
+    parser --> transcript
+    transcript["React · Transcript and timestamps"] --> library[("Library · localStorage")]
+    transcript --> highlights["Highlights, insights and TXT export"]
+    transcript --> context["Browser · Select relevant passages"]
+    question(["Question and up to two prior turns"]) --> context
+    context -->|"Default"| chat["Vercel · POST /api/chat"]
+    chat --> groq["Groq · Qwen 3.8 27B"]
+    context -.->|"Personal key"| groq
+    context -.->|"On-device mode"| device["Browser language model"]
+    groq --> answer["React · Answer and source passages"]
+    device --> answer
+    answer -->|"YouTube timestamps"| player(["Embedded player"])
+    classDef browser stroke:#3982db,stroke-width:2px
+    classDef server stroke:#c47924,stroke-width:2px
+    class transcript,whisper,parser,context,library,answer,highlights,device browser
+    class captions,chat,direct,backup,groq server
+```
+
+For a short video, Chat can use the whole transcript. For longer videos, the browser selects matching passages, nearby context and samples from the rest of the video. Hosted chat returns an answer and passage IDs. React matches those IDs to the original text and timestamps. With a personal Groq key, the browser can also request an AI summary directly.
+
+<details>
+<summary>View the separate Python architecture</summary>
+
+The CLI and FastAPI share a separate pipeline. ChromaDB stores embeddings for similarity search. The Vercel app runs independently.
+
+```mermaid
+flowchart TD
+    start["Python CLI or FastAPI"] -->|"YouTube URL"| captions["YouTube captions with optional FreeTranscriptAPI backup"]
+    start -->|"Local file"| audio["FFmpeg audio chunks"]
+    captions -.->|"No usable captions"| download["yt-dlp audio download"]
+    download --> audio
+    audio -->|"English"| whisper["Groq or local Whisper"]
+    audio -->|"Hinglish"| sarvam["Sarvam AI"]
+    captions -->|"Available"| transcript["Timestamped transcript"]
+    whisper --> transcript
+    sarvam --> transcript
+    transcript --> brief["Groq brief or local highlights"]
+    transcript --> chunks["Split text and embed with MiniLM"]
+    chunks --> db[("ChromaDB · Local video index")]
+    db --> search["LangChain similarity search"]
+    question["Question"] --> search
+    search -->|"Top four passages"| answer["Groq answer or matching excerpts"]
+    chunks -.->|"Indexing failed"| fallback["In-memory transcript search"]
+    question -.-> fallback
+```
+
+</details>
+
 ## Run the React app
 
 The production website uses React and Vite. From the project root, run these commands with Node 24 or newer.
